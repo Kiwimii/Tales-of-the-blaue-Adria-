@@ -132,9 +132,9 @@ export function saveProgress(storage: Pick<Storage, 'setItem'>, progress: ThirdP
 }
 
 export const CIRCUIT = [
-  ['flipCup','Flip Cup am Zeltkreis'], ['hedge','An der Hecke vorbeischleichen'],
+  ['flipCup','Flip Cup am Zeltkreis'], ['hedge','In die Hecke brunsen'],
   ['ronnyBattle','Frustduell gegen Ronny'], ['beerPong','Beer Pong auf der Festwiese'],
-  ['maslHole','Masls Herausforderung'], ['flunkyball','Flunkyball am Strand'],
+  ['maslHole','Komm ans Loch bei Masl'], ['flunkyball','Flunkyball am Strand'],
 ] as const;
 
 export function circuitScore(progress: ThirdPersonProgress): number {

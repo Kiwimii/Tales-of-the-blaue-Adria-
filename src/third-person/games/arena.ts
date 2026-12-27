@@ -1,12 +1,13 @@
 import * as T from 'three';
 import { flightPoint } from '../pong';
-import { goals, pins, cupPositions, Round, type GameId } from './round';
+import { cupPositions, Round, type GameId } from './round';
+import { hedgeScene } from './hedge';
+import { maslScene } from './masl';
 import { lakeside, character, pose, box, mesh, ring, shade, cylinder, cup, table, glow, gold, cream, teal, red, navy } from './set';
 
 type Paint = (r:Round)=>void;
 const lerp = T.MathUtils.lerp;
 const clamp = (x:number) => T.MathUtils.clamp(x,0,1);
-const TAU=Math.PI*2;
 const palette=[0xff7959,0x53cab9,0xf5bd47];
 
 export class Arena {
@@ -14,9 +15,8 @@ export class Arena {
   readonly camera=new T.PerspectiveCamera(42,1,.05,95);
   private readonly time:{value:number};
   private readonly paint:Paint;
-  private readonly ray=new T.Raycaster();
-  private readonly face=new T.Plane(new T.Vector3(0,1,0),-.76);
-  private readonly at=new T.Vector3();
+  private readonly headPositions=[new T.Vector3(),new T.Vector3()];
+  private readonly screenPoint=new T.Vector3();
   private readonly sparks=new T.InstancedMesh(new T.OctahedronGeometry(.034),
     new T.MeshBasicMaterial({color:0xffffff}),32);
   private readonly transform=new T.Object3D();
@@ -54,12 +54,9 @@ export class Arena {
       c.aspect=aspect;
       c.updateProjectionMatrix();
       // Leave space below the action for controls without distorting the arena.
-      c.projectionMatrix.elements[9]+=aspect>1.8?.136:.105;
+      const shift=this.id==='maslHole'?(aspect<.8?-.14:-.082):this.id==='hedge'?-.006:aspect>1.8?.136:.105;
+      c.projectionMatrix.elements[9]+=shift;
       c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
-    }
-    if(this.id==='hedge'){
-      const pan=this.reduced?0:clamp((1.28-aspect)*1.95)*(r.distance-.5)*4.65;
-      this.camera.position.x=this.eye.x+pan;
     }
     this.time.value=this.reduced?0:r.clock;
     this.sparks.visible=false;
@@ -67,11 +64,13 @@ export class Arena {
     renderer.render(this.scene,this.camera);
   }
 
-  boardPoint(x:number,y:number){
-    this.ray.setFromCamera(new T.Vector2(x*2-1,1-y*2),this.camera);
-    const p=this.ray.ray.intersectPlane(this.face,this.at);
-    if(!p||Math.abs(p.x)>1.4||Math.abs(p.z)>1.32)return null;
-    return {x:T.MathUtils.clamp(p.x,-1.12,1.12),z:T.MathUtils.clamp(p.z,-1.02,1.02)};
+  placeLabels(olli:HTMLElement,gundula:HTMLElement){
+    for(let i=0;i<2;i++){
+      const label=i===0?olli:gundula;
+      const p=this.screenPoint.copy(this.headPositions[i]).project(this.camera);
+      label.style.left=(50+50*p.x)+'%';
+      label.style.top=(50-50*p.y)+'%';
+    }
   }
 
   private burst(x:number,y:number,z:number,t:number){
@@ -232,101 +231,13 @@ export class Arena {
   }
 
   private hedge(g:T.Group):Paint{
-    this.frame(new T.Vector3(0,2.45,7.3),new T.Vector3(0,.84,0),38,this.reduced?7.53:3.85);
-    const hero=character(g,'',-2.85,.56);
-    hero.rotation.y=Math.PI/2;
-    const guards=[character(g,'uli',-1.46,-1.86),character(g,'gundula',1.46,-1.86)];
-    for(let i=0;i<23;i++){
-      const bush=mesh(g,new T.IcosahedronGeometry(.49,0),[0x23583e,0x467742,0x356544][i%3],(i-11)*.4,.43,-.71);
-      bush.rotation.z=i;
-    }
-    const light=new T.SpotLight(gold,12,6,.45,.43);
-    light.target.position.set(0,.1,.56);g.add(light,light.target);
-    const beam=new T.Mesh(new T.ConeGeometry(.82,3.24,32,1,true),new T.MeshBasicMaterial({transparent:true,opacity:.22,depthWrite:false,side:T.DoubleSide}));
-    const footprint=ring(g,gold,.73,.02,0,.021,0);g.add(beam);
-    const up=new T.Vector3(0,1,0),dir=new T.Vector3();
-    const flags=[-2.88,-.96,.96,2.88].map(x=>{
-      cylinder(g,cream,.034,.59,x,.295,1.19);
-      return glow(mesh(g,new T.SphereGeometry(.092,10,8),gold,x,.63,1.19));
-    });
-    return r=>{
-      const x=-2.87+r.distance*5.74;
-      hero.position.x=x;
-      const moving=r.phase==='walk'&&r.held;
-      hero.scale.y=moving?.67:.565;
-      pose(hero,r.clock,moving?.65:0);
-      const watch=r.phase==='walk'&&r.beam!=='safe';
-      const alarm=r.phase==='feedback'||r.phase==='done'&&r.alarms>=3;
-      const side=r.distance<.5?0:1;
-      const guard=guards[side];
-      guards.forEach((npc,i)=>{
-        npc.rotation.y=watch&&side===i?Math.atan2(x-npc.position.x,2.4):i?1.86:-1.86;
-        pose(npc,r.clock,0,side===i&&watch?1.31:0,0);
-      });
-      const state=alarm||r.beam==='danger'?red:r.beam==='warn'?gold:teal;
-      beam.material.color.setHex(state);light.color.setHex(state);
-      light.position.set(guard.position.x,1.31,-1.65);
-      light.target.position.set(watch||alarm?x:guard.position.x+(side?1:-1)*1.73,.02,.56);
-      footprint.position.copy(light.target.position);
-      footprint.material.color.setHex(state);
-      dir.subVectors(light.position,light.target.position);
-      beam.position.copy(light.target.position).addScaledVector(dir,.5);
-      beam.scale.y=dir.length()/3.24;
-      beam.quaternion.setFromUnitVectors(up,dir.normalize());
-      flags.forEach((f,i)=>{f.material.emissive.setHex(r.distance>=i/3?teal:gold);});
-    };
+    this.frame(new T.Vector3(0,2.14,5.36),new T.Vector3(0,.84,0),37,4.65);
+    return hedgeScene(g,this.reduced,this.headPositions);
   }
 
   private maslHole(g:T.Group):Paint{
-    this.frame(new T.Vector3(0,4.79,1.9),new T.Vector3(0,.76,0),52,3.2);
-    table(g,2.55,2.35,.76);
-    // Brass corner pins and inlaid diamonds frame the felt.
-    for(const s of [-1,1]){
-      for(const v of [-1,1])cylinder(g,gold,.031,.018,s*1.235,.876,v*1.09);
-      for(let i=-3;i<=3;i++){
-        box(g,cream,.033,.005,.033,s*1.24,.874,i*.28).rotation.y=Math.PI/4;
-        box(g,cream,.033,.005,.033,i*.29,.874,s*1.14).rotation.y=Math.PI/4;
-      }
-    }
-    const pockets=goals.map(({x,z})=>{
-      cylinder(g,0x081d23,.159,.012,x,.763,z);
-      return glow(ring(g,gold,.174,.017,x,.78,z));
-    });
-    for(const [x,z] of pins){
-      cylinder(g,0xd38735,.112,.128,x,.823,z);
-      cylinder(g,cream,.092,.02,x,.893,z);
-      cylinder(g,navy,.064,.02,x,.905,z);
-    }
-    for(const s of [-1,1]){
-      box(g,0xa8683a,.084,.144,2.35,s*1.24,.8,0);
-      box(g,0xa8683a,2.42,.144,.084,0,.8,s*1.14);
-    }
-    const ball=mesh(g,new T.SphereGeometry(.08,24,16),0xffcd46,0,.84,0);
-    ball.material.roughness=.24;
-    const target=ring(g,cream,.068,.009,0,.776,0);
-    ring(ball,cream,.079,.005,0,0,0);
-    const shadow=shade(g,.081,0,.769,0);
-    const circle=ring(g,cream,.209,.011,0,.786,0);
-    return r=>{
-      const goal=goals[r.stage];
-      const sunk=r.phase==='feedback'||r.phase==='done';
-      ball.rotation.x=r.ball.z/.08;
-      ball.rotation.z=-r.ball.x/.08;
-      ball.position.set(r.ball.x,.84,r.ball.z);
-      ball.scale.setScalar(sunk?1-clamp(r.elapsed*4):1);
-      shadow.position.set(r.ball.x,.77,r.ball.z);
-      shadow.visible=!sunk;
-      target.visible=!!r.target;
-      if(r.target)target.position.set(r.target.x,.776,r.target.z);
-      circle.position.set(goal.x,.79,goal.z);
-      circle.scale.setScalar(this.reduced?1:1.13+.14*Math.sin(r.clock*4));circle.visible=!sunk;
-      pockets.forEach((p,i)=>{
-        const color=i<r.scores.length?teal:i===r.stage?gold:0x35585a;
-        p.material.color.setHex(color);p.material.emissive.setHex(color);
-        p.material.emissiveIntensity=i===r.stage?1.15:.2;
-      });
-      if(r.phase==='feedback')this.burst(goal.x,.8,goal.z,r.elapsed);
-    };
+    this.frame(new T.Vector3(0,1.50,2.62),new T.Vector3(0,1.41,0),38,1.51);
+    return maslScene(g,this.reduced);
   }
 
   private ronnyBattle(g:T.Group):Paint{

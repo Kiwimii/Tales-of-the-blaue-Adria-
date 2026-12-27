@@ -28,8 +28,8 @@ Der goldene Weg führt zu einer erreichbaren Stelle am Ziel. Auf der Karte sind 
 | Flip Cup | Halte den Knopf oder die Leertaste und lass im goldenen Bereich los. Drei Becher, drei unterschiedliche Zielbereiche. |
 | Beer Pong | Peile mit zwei Tastendrücken erst die Richtung und dann die Tiefe an. Triff jeweils den goldenen Becher. Mit R kannst du vor dem Wurf neu zielen. |
 | Flunkyball | Triff die Flasche in höchstens drei Versuchen. Drücke achtmal abwechselnd A und D oder die beiden Lauftasten. Warte auf STOPP und reagiere sofort. |
-| Heimlich vorbei | Halte zum Schleichen gedrückt. Lass bei Gelb los und bleib bei Rot stehen. Nach drei Alarmen endet die Runde. |
-| Komm ans Loch | Steuere die Kugel mit WASD, Pfeiltasten oder durch Antippen und Ziehen auf der Bahn. Lenke um die Stifte und zuerst ins goldene Loch. |
+| In die Hecke brunsen | Halte gedrückt, um dich zu erleichtern. Lass bei Gelb los, bevor Olli oder Gundula herschaut. Wirst du beim Pinkeln erwischt, ist der Versuch vorbei. |
+| Komm ans Loch | Masl formt mit seinen Händen ein Loch. Der Joint steckt zwischen seinen kleinen Fingern. Halte zum Ziehen gedrückt und lass im goldenen Bereich los. Drei Züge zählen, zu langes Halten führt zum Husten. |
 | Ronnys Frustduell | Merke dir zwei, drei und schließlich vier Sprüche und wiederhole sie mit den drei Tasten oder den Ziffern 1 bis 3. |
 
 Du kannst mit Leertaste oder E starten und Aktionen ausführen. P pausiert die Runde, Esc verlässt sie. Nach dem Ergebnis startet R eine Revanche. Ein abgebrochener Versuch zählt nicht. Fertige Ergebnisse werden sofort gespeichert. Bronze gibt es ab 58, Silber ab 73 und Gold ab 86 Punkten.

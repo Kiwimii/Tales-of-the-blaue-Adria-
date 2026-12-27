@@ -132,6 +132,16 @@
   .arc-gallery { padding-bottom:max(30px,env(safe-area-inset-bottom)); }
 }
 
+.arc-guards span { position:absolute; transform:translate(-50%,-100%); background:#10292eec; border:1px solid #d5fff477; border-radius:18px; font-size:clamp(11px,1.3vw,16px); font-weight:800; padding:4px 11px; color:#f8ffed; pointer-events:none; }
+#activity-overlay[data-guard=Gundula] #arc-gundula,#activity-overlay[data-guard=Olli] #arc-olli { background:var(--watch-color,#10292eec); }
+#activity-overlay[data-beam=warn] { --watch-color:#945300; }
+#activity-overlay[data-beam=danger] { --watch-color:#ab3329; }
+#activity-overlay[data-game=hedge] #arc-progress { font-size:clamp(12px,1.25vw,16px); font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; color:#ffe09f; }
+#activity-overlay[data-phase=relieve] #arc-track { background:linear-gradient(to right,#ffe49d,#ffb73b var(--bladder), #061b20 var(--bladder)); }
+#activity-overlay[data-phase=relieve]:not([data-beam=safe]):not([data-paused=true]) #activity-action { background:#ffc385; color:#46210c; }
+@media (min-width:921px) and (max-width:1070px) {
+  #activity-overlay[data-game=hedge] .arc-name h2 { font-size:20px; }
+}
 .arc-grid [data-won="true"]::after { content:'✓'; color:#8ce4b5; }
 #activity-overlay[data-medal=gold] { --medal:#ffdc76; }
 #activity-overlay[data-medal=silver] { --medal:#d3e4eb; }

@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { Round, goals, pins, games, THROW_SPAN, POWER_SPAN, type GameId, type Phase } from '../src/third-person/games/round';
+import { GameStore } from '../src/game/state/GameStore';
+import { applyStationResult } from '../src/third-person/games/results';
+import { Round, games, THROW_SPAN, POWER_SPAN, type GameId, type Phase } from '../src/third-person/games/round';
 import { CIRCUIT } from '../src/third-person/progression';
 
 function advance(r:Round,seconds:number,fps=60){
@@ -18,6 +20,11 @@ function play(id:GameId){
   const r=new Round(id,()=>.33);
   r.press();
   return r;
+}
+
+function memoryStore(){
+  const data=new Map<string,string>();
+  return new GameStore({getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)});
 }
 
 describe('3D stations',()=>{
@@ -95,21 +102,52 @@ describe('3D stations',()=>{
     expect(missed.phase).toBe('done');
     expect(missed.score).toBe(0);
   });
-  it('allows sneaking during safe windows and penalises each alarm once',()=>{
+  for(const fps of [20,60,120]){
+    it('empties the bladder unseen with pauses for both guards at '+fps+' fps',()=>{
+      const store=memoryStore();
+      const r=play('hedge');
+      const guards=new Set<string>();
+      for(let i=0;i<fps*26&&r.phase==='relieve';i++){
+        if(r.beam==='safe')r.press();else {r.release();guards.add(r.guard);}
+        r.tick(1/fps);
+      }
+      expect(guards).toEqual(new Set(['Olli','Gundula']));
+      expect(r.relieved).toBe(1);
+      expect(r.caught).toBe(false);
+      expect(r.score).toBeGreaterThanOrEqual(86);
+      expect(r.phase).toBe('done');
+      applyStationResult(store,r);
+      expect(store.snapshot().needs.bladder).toBe(0);
+      expect(store.snapshot().flags.hedgeCleanGetaway).toBe(true);
+    });
+  }
+  it('stops immediately when spotted, even if an entire inspection fits inside one frame',()=>{
+    for(const name of ['Olli','Gundula']){
+      const store=memoryStore(),before=store.snapshot().needs.bladder;
+      const r=play('hedge');
+      if(name==='Gundula')r.tick(3.9);
+      r.press();r.tick(10);
+      expect(r.phase).toBe('done');
+      expect(r.caught).toBe(true);
+      expect(r.message).toContain(name);
+      expect(r.score).toBeLessThan(58);
+      expect(r.relieved).toBeGreaterThan(0);
+      expect(r.relieved).toBeLessThan(1);
+      applyStationResult(store,r);
+      expect(store.snapshot().needs.bladder).toBeGreaterThan(0);
+      expect(store.snapshot().needs.bladder).toBeLessThan(before);
+    }
+  });
+  it('keeps progress on release, stops on cancellation and catches even a short tap while watched',()=>{
     const r=play('hedge');
-    for(let i=0;i<1300&&r.phase==='walk';i++){
-      if(r.beam==='safe')r.press();else r.release();
-      r.tick(1/60);
-    }
-    expect(r.score).toBe(100);
+    r.press();advance(r,1);r.cancelHold();
+    const previous=r.relieved;
+    advance(r,2);
+    expect(r.relieved).toBe(previous);
+    expect(r.beam).toBe('danger');
+    r.press();r.release();
+    expect(r.caught).toBe(true);
     expect(r.phase).toBe('done');
-    const caught=play('hedge');
-    for(let i=0;i<3;i++){
-      caught.press();advance(caught,3.55);
-      expect(caught.alarms).toBe(i+1);
-    }
-    expect(caught.phase).toBe('done');
-    expect(caught.score).toBeLessThan(58);
   });
   it('replays increasingly long emote sequences, including repeated calls',()=>{
     const r=play('ronnyBattle');
@@ -127,26 +165,37 @@ describe('3D stations',()=>{
     }
     expect(wrong.score).toBe(0);
   });
-  it('deflects the ball at the pins and keeps it inside the frame',()=>{
-    const r=play('maslHole');
-    r.axis.x=1;advance(r,.85,25);
-    for(const [x,z] of pins)expect(Math.hypot(r.ball.x-x,r.ball.z-z)).toBeGreaterThanOrEqual(.19099);
-    r.axis.z=1;advance(r,4);
-    expect(Math.abs(r.ball.x)).toBeLessThanOrEqual(1.12);
-    expect(Math.abs(r.ball.z)).toBeLessThanOrEqual(1.02);
-  });
-  it('can reach every pocket by steering around bumpers',()=>{
-    const r=play('maslHole');
-    for(const legs of [
-      [[-.91,.78],[-.99,-.29]], [[-.94,.18],[.16,.19],[.32,.68]],[[.98,-.6]]
-    ]){
-      for(const [x,z] of legs){
-        r.target={x,z};advance(r,1);
-      }
-      r.target=goals[r.stage];
-      resolve(r);
+  it('scores three timed draws at Masl and applies the established campaign effects',()=>{
+    const store=memoryStore(), r=play('maslHole');
+    expect(games.maslHole[2]).toContain('zwischen seinen kleinen Fingern');
+    for(let i=0;i<3;i++){
+      expect(r.phase).toBe('draw');
+      r.press();
+      while(r.value<r.drawGoal)r.tick(1/60);
+      r.release();resolve(r);
     }
     expect(r.phase).toBe('done');
-    expect(r.score).toBeGreaterThan(90);
+    expect(r.score).toBeGreaterThan(95);
+    expect(store.snapshot().needs.highness).toBe(0);
+    applyStationResult(store,r);
+    expect(store.snapshot().needs.highness).toBe(42);
+    expect(store.snapshot().flags.maslHoleMastered).toBe(true);
+  });
+  it('cancels a draw without spending the attempt and distinguishes short draws from coughing',()=>{
+    const r=play('maslHole');
+    r.press();advance(r,.65);r.cancelHold();r.release();
+    expect(r.value).toBe(0);
+    expect(r.scores).toEqual([]);
+    r.press();advance(r,.18);r.release();
+    expect(r.message).toContain('früh');
+    resolve(r);
+    for(let i=1;i<3;i++){
+      r.press();until(r,'feedback');
+      expect(r.message).toContain('Husten');
+      r.release();resolve(r);
+    }
+    expect(r.phase).toBe('done');
+    expect(r.scores).toEqual([0,0,0]);
+    expect(r.score).toBe(0);
   });
 });

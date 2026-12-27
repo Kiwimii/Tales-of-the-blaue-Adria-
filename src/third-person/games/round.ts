@@ -4,16 +4,15 @@ export const games = {
   flipCup: ['Flip Cup','Zeltkreis','Halte gedrückt und lass im goldenen Bereich los. Lande dreimal auf dem Becherrand.'],
   beerPong: ['Beer Pong','Badesteg','Peile den goldenen Becher an. Stoppe erst die Richtung und dann die Wurfstärke.'],
   flunkyball: ['Flunkyball','Sandstrand','Triff die Flasche, sprinte mit links und rechts zurück und reagiere auf STOPP.'],
-  hedge: ['Heimlich vorbei','An der Hecke','Halte zum Schleichen gedrückt. Lass vor dem roten Licht los. Beim dritten Alarm ist Schluss.'],
-  maslHole: ['Komm ans Loch','Masls Kugelbahn','Tippe auf die Bahn oder lenke mit WASD. Versenke die Kugel in den drei leuchtenden Löchern.'],
+  hedge: ['In die Hecke brunsen','Zelthecke','Halte gedrückt, um in die Hecke zu pinkeln. Lass bei Gelb los, bevor Olli oder Gundula dich erwischt.'],
+  maslHole: ['Komm ans Loch','Bei Masl','Masl formt mit den Händen ein Loch. Der Joint steckt zwischen seinen kleinen Fingern. Zieh dreimal am Loch und lass jeweils im goldenen Bereich los.'],
   ronnyBattle: ['Ronnys Frustduell','Seebühne','Merk dir Ronnys Sprüche und gib sie in derselben Reihenfolge zurück. Die Folgen werden länger.'],
 } as const;
 export type GameId = keyof typeof games;
 export const moves = ['Hausrecht!', 'Einspruch!', 'Feierabend!'];
 export const cupPositions = [{x:0,z:-.46},{x:-.235,z:-.90},{x:.235,z:-.90}];
-export const goals = [{x:-.88,z:-.80},{x:.96,z:.58},{x:.54,z:-.89}];
-export const pins = [[-.35,.4],[.65,.03],[-.65,-.27],[.05,-.56],[.29,.765]];
-export type Phase = 'ready'|'charge'|'aim'|'power'|'flight'|'walk'|'roll'|'watch'|'answer'|'sprint'|'wait'|'stop'|'feedback'|'done';
+export const patrol = ['Olli','Gundula'] as const;
+export type Phase = 'ready'|'charge'|'aim'|'power'|'flight'|'relieve'|'draw'|'watch'|'answer'|'sprint'|'wait'|'stop'|'feedback'|'done';
 const clamp = (n:number, min=0, max=1) => Math.min(max, Math.max(min,n));
 const sweep = (n:number) => 1-Math.abs(1-n%2);
 const points = (v:number) => Math.round(clamp(v,0,100));
@@ -35,8 +34,10 @@ export class Round {
   hit=false;
   lastPoints=0;
   direction=0;
-  distance=0;
-  alarms=0;
+  relieved=0;
+  inspection=0;
+  private clearFor=1.95;
+  caught=false;
   tries=0;
   steps=0;
   sprintTime=0;
@@ -45,9 +46,6 @@ export class Round {
   signal=0;
   pattern:number[]=[];
   answers:number[]=[];
-  ball={x:0,z:.88,vx:0,vz:0};
-  target:{x:number;z:number}|null=null;
-  axis={x:0,z:0};
   private feedbackTime=0;
 
   constructor(readonly id:GameId,private readonly random:()=>number=Math.random){}
@@ -56,17 +54,24 @@ export class Round {
       const total=this.scores.reduce((a,b)=>a+b,0);
       return (this.steps<8||this.falseStart)?Math.min(total,57):total;
     }
-    if(this.id==='hedge') return this.alarms>=3 ? 25 : points(this.distance*100-this.alarms*18);
+    if(this.id==='hedge') return this.caught ? Math.floor(50*this.relieved) :
+      this.relieved===1 ? Math.max(58,points(100-3*Math.max(0,this.clock-12))) : 0;
     return points(this.scores.reduce((a,b)=>a+b,0) / 3);
   }
   get flipGoal(){return [.49,.67,.40][this.stage];}
   get cup(){return cupPositions[this.stage];}
   get currentAim(){return (this.aim-.5)*THROW_SPAN;}
   get currentDepth(){return -.71+(.5-this.power)*POWER_SPAN;}
+  get guard(){return patrol[this.inspection%2];}
+  get turn(){return clamp((this.elapsed-this.clearFor)/.82);}
   get beam(){
-    const t=this.elapsed%3.25;
-    return t<1.6 ? 'safe' : t<2.32 ? 'warn' : 'danger';
+    if(this.caught) return 'danger';
+    if(this.phase!=='relieve'||this.elapsed<this.clearFor) return 'safe';
+    return this.elapsed<this.clearFor+.82?'warn':'danger';
   }
+  get drawGoal(){return [.53,.71,.61][this.stage];}
+  get drawZone(){return .155-.018*this.stage;}
+  get onTarget(){return Math.abs(this.value-this.drawGoal)<=this.drawZone;}
   get beat(){ return .88-this.stage*.09; }
   get speaking(){
     return this.phase==='watch' && this.elapsed % this.beat < this.beat*.77
@@ -88,8 +93,8 @@ export class Round {
     switch(this.id){
       case 'flipCup':this.enter('charge');break;
       case 'beerPong':case 'flunkyball':this.enter('aim');break;
-      case 'hedge':this.enter('walk');break;
-      case 'maslHole':this.target=null;this.enter('roll');break;
+      case 'hedge':this.clock=0;this.enter('relieve');break;
+      case 'maslHole':this.enter('draw');break;
       case 'ronnyBattle':
         this.pattern=Array.from({length:2+this.stage},()=>Math.floor(this.random()*3));
         this.enter('watch');break;
@@ -103,7 +108,11 @@ export class Round {
   press(choice=0){
     switch(this.phase){
       case 'ready':this.nextStage();break;
-      case 'charge':case 'walk':this.held=true;break;
+      case 'relieve':
+        if(this.beam==='danger')this.caughtInAct();
+        else this.held=true;
+        break;
+      case 'charge':case 'draw':this.held=true;break;
       case 'aim':
         if(this.id==='flunkyball'){
           this.tries++;
@@ -146,6 +155,12 @@ export class Round {
   release(){
     if(!this.held) return;
     this.held=false;
+    if(this.phase==='draw'){
+      const error=Math.abs(this.value-this.drawGoal)/this.drawZone;
+      const n=this.onTarget?points(100-27*error):points(48-30*(error-1));
+      this.finishStage(n,this.onTarget?'Masl nickt. „Genau so!“':this.value<this.drawGoal?'Zu früh losgelassen.':'Zu lange gezogen. Du hustest!');
+      return;
+    }
     if(this.phase!=='charge') return;
     const deviation=Math.abs(this.value-this.flipGoal);
     this.hit=deviation<=FLIP_ZONE;
@@ -154,9 +169,7 @@ export class Round {
   }
   cancelHold(){
     this.held=false;
-    if(this.phase==='charge') this.value=0;
-    this.axis={x:0,z:0};
-    this.target=null;
+    if(this.phase==='charge'||this.phase==='draw') this.value=0;
   }
   private endSprint(){
     this.sprintTime=this.elapsed;
@@ -196,35 +209,31 @@ export class Round {
       this.finishStage(this.lastPoints,this.hit?'Versenkt!':Math.abs(dx)>Math.abs(dz)?dx>0?'Zu weit rechts.':'Zu weit links.':dz>0?'Zu kurz.':'Zu weit geworfen.');
     }
   }
-  private steer(dt:number){
-    const b=this.ball, target=goals[this.stage];
-    // Integrate with small steps so a slow frame can't skip a bumper or pocket.
-    while(dt>0){
-      const step=Math.min(dt,1/120);
-      dt-=step;
-      const x=this.target?(this.target.x-b.x)*3.9:this.axis.x;
-      const z=this.target?(this.target.z-b.z)*3.9:this.axis.z;
-      const factor=1.46/Math.max(1,Math.hypot(x,z));
-      const drag=1-Math.exp(-7*step);
-      b.vx+=(x*factor-b.vx)*drag;
-      b.vz+=(z*factor-b.vz)*drag;
-      b.x+=b.vx*step; b.z+=b.vz*step;
-      for(const [px,pz] of pins){
-        const dx=b.x-px,dz=b.z-pz;
-        const d=Math.hypot(dx,dz);
-        if(d>=.191) continue;
-        const nx=d?dx/d:1,nz=d?dz/d:0;
-        b.x=px+.191*nx;b.z=pz+.191*nz;
-        const speed=Math.min(0,b.vx*nx+b.vz*nz);
-        b.vx-=speed*nx*1.65;b.vz-=speed*nz*1.65;
+  private caughtInAct(){
+    this.caught=true;
+    this.message=this.guard+' hat dich beim Brunsen erwischt!';
+    this.enter('done');
+  }
+  private relieve(dt:number){
+    // Split at inspections. A slow frame must never skip a guard looking over.
+    while(dt>0 && this.phase==='relieve'){
+      const looks=this.clearFor+.82, end=looks+1.12;
+      const step=Math.min(dt,(this.held?looks:end)-this.elapsed);
+      if(this.held){
+        this.relieved=Math.min(1,this.relieved+step/6.5);
+        if(this.relieved===1){
+          this.message='Blase leer. Olli und Gundula haben nichts gemerkt.';
+          this.enter('done');
+          return;
+        }
       }
-      if(Math.abs(b.x)>1.12){b.x=clamp(b.x,-1.12,1.12);b.vx*=-.48;}
-      if(Math.abs(b.z)>1.02){b.z=clamp(b.z,-1.02,1.02);b.vz*=-.48;}
-      if(Math.hypot(b.x-target.x,b.z-target.z)<.13){
-        Object.assign(b,target,{vx:0,vz:0});
-        this.target=null;
-        this.finishStage(points(Math.max(30,100-Math.max(0,this.elapsed-5)*4)),this.elapsed.toFixed(1).replace('.',',')+' s bis ins Loch');
-        break;
+      this.elapsed+=step;
+      dt-=step;
+      if(this.held&&this.elapsed>=looks){this.caughtInAct();return;}
+      if(this.elapsed>=end){
+        this.inspection++;
+        this.elapsed=0;
+        this.clearFor=1.5+this.random()*.92;
       }
     }
   }
@@ -232,6 +241,7 @@ export class Round {
   tick(dt:number){
     if(dt<=0 || this.phase==='done')return;
     this.clock+=dt;
+    if(this.phase==='relieve'){this.relieve(dt);return;}
     this.elapsed+=dt;
     switch(this.phase){
       case 'charge':
@@ -243,30 +253,18 @@ export class Round {
       case 'power': this.power=sweep(this.elapsed*(.55+.05*this.stage));break;
       case 'flight': if(this.elapsed>=1.15) this.land();break;
       case 'watch': if(this.elapsed>this.pattern.length*this.beat+.25) this.enter('answer');break;
-      case 'walk':
-        if(this.held && this.beam==='danger'){
-          this.alarms++;
-          this.distance=Math.floor(this.distance*3)/3;
-          this.message='Erwischt! Zurück zum letzten Versteck.';
-          this.enter(this.alarms>=3?'done':'feedback');
-          this.feedbackTime=1.15;
-        }else if(this.held){
-          this.distance=Math.min(1,this.distance+dt/7.35);
-          this.stage=Math.min(2,Math.floor(this.distance*3));
-          if(this.distance===1){
-            this.message=this.alarms?'Gerade noch entwischt!':'Unbemerkt am Ziel!';
-            this.enter('done');
-          }
+      case 'draw':
+        if(this.held){
+          this.value=Math.min(1,this.value+dt*(.43+.06*this.stage));
+          if(this.value===1)this.finishStage(0,'Hustenanfall! Zu lange gezogen.');
         }
         break;
-      case 'roll':this.steer(dt);break;
       case 'sprint':if(this.elapsed>=6) this.endSprint();break;
       case 'wait':if(this.elapsed>=this.signal)this.enter('stop');break;
       case 'stop':if(this.elapsed>=1.25)this.finishStop(0,'Das Stoppsignal ist vorbei.');break;
       case 'feedback':
         if(this.elapsed<this.feedbackTime)break;
-        if(this.id==='hedge') this.nextStage();
-        else if(this.stage===2) this.enter('done');
+        if(this.stage===2) this.enter('done');
         else {this.stage++;this.nextStage();}
         break;
     }

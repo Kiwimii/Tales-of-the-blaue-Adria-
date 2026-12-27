@@ -8,7 +8,7 @@ import {
   type PlanPoint,
 } from '../game/aerialCampgroundPlan';
 import { Arcade } from './games/arcade';
-import type { GameId } from './games/round';
+import type { GameId, Round } from './games/round';
 import { ITEMS } from '../game/content';
 import type { GameSnapshot } from '../game/types';
 import type { Point2 } from './collision';
@@ -111,7 +111,7 @@ export class ThirdPersonUi {
     }
     this.menu = required(root, '#menu-overlay', HTMLElement);
     this.meters = Object.fromEntries(
-      ['energy', 'thirst', 'bladder', 'alcohol'].map((id) => [id, required(root, `[data-meter="${id}"]`, HTMLElement)]),
+      ['energy', 'thirst', 'bladder', 'alcohol', 'highness'].map((id) => [id, required(root, `[data-meter="${id}"]`, HTMLElement)]),
     );
 
     this.menuButton.addEventListener('click', events.menu);
@@ -183,6 +183,8 @@ export class ThirdPersonUi {
     setMeter(this.meters.thirst, snapshot.needs.thirst, `${Math.round(snapshot.needs.thirst)} %`, true);
     setMeter(this.meters.bladder, snapshot.needs.bladder, `${Math.round(snapshot.needs.bladder)} %`, true);
     setMeter(this.meters.alcohol, snapshot.needs.alcohol, `${Math.round(snapshot.needs.alcohol)} %`, true);
+    this.meters.highness.hidden=snapshot.needs.highness<.5;
+    setMeter(this.meters.highness,snapshot.needs.highness,Math.round(snapshot.needs.highness)+' %');
     this.renderInventoryCounts(snapshot.inventory);
     document.documentElement.dataset.gateOpen = progress.questIndex >= 3 ? 'true' : 'false';
   }
@@ -252,7 +254,7 @@ export class ThirdPersonUi {
     this.canvas.focus();
   }
 
-  showActivity(id:string,best:number,onFinished:(score:number)=>void):void {
+  showActivity(id:string,best:number,onFinished:(round:Round)=>void):void {
     this.arcade.open(id as GameId,best,onFinished);
   }
 
@@ -461,6 +463,7 @@ function shell(): string {
           ${meter('thirst', 'DURST', '💧')}
           ${meter('bladder', 'BLASE', '◉')}
           ${meter('alcohol', 'PEGEL', '🍺')}
+          ${meter('highness', 'BREIT', '☁')}
         </section>
         <div id="quick-inventory" class="quick-inventory" aria-label="Schnellinventar"></div>
       </aside>

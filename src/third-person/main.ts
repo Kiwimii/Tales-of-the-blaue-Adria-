@@ -21,6 +21,7 @@ import {
   saveProgress,
   type ThirdPersonProgress,
 } from './progression';
+import { applyStationResult } from './games/results';
 import { ThirdPersonUi, type DialogueChoice } from './ui';
 import { AdriaWorld3D, createPlayerModel, type GraphicsQuality } from './world';
 import { createGateCollider, createStaticColliders, planToWorld, WORLD_BOUNDS, worldToPlan } from './worldModel';
@@ -588,12 +589,9 @@ class ThirdPersonGame {
 
   private handleActivity(interaction: ThirdPersonInteraction): void {
     const previous = this.progress.activityResults[interaction.id];
-    this.ui.showActivity(interaction.id, previous?.best ?? 0, (score) => {
-      recordActivity(this.progress, interaction.id, score);
-      const success = score >= 58;
-      const baseId = baseActivityId(interaction.id);
-      if (baseId) this.store.recordActivity(baseId, success, score >= 86 ? 'perfect' : success ? 'solid' : 'failed', score);
-      else this.store.advanceMinutes(8);
+    this.ui.showActivity(interaction.id, previous?.best ?? 0, (round) => {
+      recordActivity(this.progress, interaction.id, round.score);
+      applyStationResult(this.store, round);
       saveProgress(localStorage, this.progress);
       this.setObjectiveTarget();
     });
@@ -681,12 +679,6 @@ function storyCopy(id: string): { kicker: string; title: string; text: string; a
     firstBeer: { kicker: 'ERSTES BIER', title: 'Der Platz ist gegründet', text: 'Ein leises Zischen, ein kurzer Blick in die Runde und plötzlich ist aus Geometrie ein Wochenende geworden.', action: 'Erstes Bier öffnen', toast: 'Das erste Bier ist offen. Jetzt fehlt nur noch die Gruppe.', flags: ['firstBeerOpened'] },
   };
   return copy[id] ?? { kicker: 'ANKUNFT', title: 'Nächster Schritt', text: 'Die Aufgabe wartet.', action: 'Erledigen', toast: 'Aufgabe erledigt.', flags: [] };
-}
-
-function baseActivityId(id: string): 'battle' | 'flipCup' | 'beerPong' | 'flunkyball' | null {
-  if (id === 'ronnyBattle') return 'battle';
-  if (id === 'flipCup' || id === 'beerPong' || id === 'flunkyball') return id;
-  return null;
 }
 
 function dampAngle(current: number, target: number, lambda: number, delta: number): number {

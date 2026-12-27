@@ -77,7 +77,7 @@ export const THIRD_PERSON_INTERACTIONS: ThirdPersonInteraction[] = [
   point('firstBeer', 'Erstes Bier öffnen', 'story', ARRIVAL_STORY_PLACEMENTS.firstBeer, 90, true),
   point('homeTent', 'Im eigenen Zelt ruhen', 'service', { x: OBJECT_PLACEMENTS['home-tent'].x + 90, y: OBJECT_PLACEMENTS['home-tent'].y + 95 }, 95, true),
   point('sanitary', 'Sanitärgebäude', 'service', { x: OBJECT_PLACEMENTS.sanitary.x + 130, y: OBJECT_PLACEMENTS.sanitary.y + 155 }, 100, true),
-  point('hedge', 'Unauffällige Hecke', 'minigame', { x: 550, y: OBJECT_PLACEMENTS['tent-hedge-west'].y + 18 }, 125, true),
+  point('hedge', 'In die Hecke brunsen', 'minigame', { x: 550, y: OBJECT_PLACEMENTS['tent-hedge-west'].y + 18 }, 125, true),
   point('campfire', 'Feuerstelle und Team', 'landmark', LANDMARK_PLACEMENTS.campfire, 120, true),
   point('noticeBoard', 'Schwarzes Brett', 'landmark', LANDMARK_PLACEMENTS['notice-board'], 100),
   point('flipCup', 'Flip Cup am Zeltkreis', 'minigame', { x: 630, y: 1200 }, 115, true),

@@ -8,8 +8,8 @@ const icons:Record<GameId,string>={
   flipCup:'<path d="M17 25h23l-3 23H21z M15 25h27 M22 39h14 M11 20a18 18 0 0 1 32-6l3 5 M47 10l-1 9-9-2"/>',
   beerPong:'<path d="M8 28h19l-2 20H11z M32 28h18l-3 20H35z M6 28h23m1 0h22 M19 22l1-7h17l2 7"/><circle cx="45" cy="8" r="5"/>',
   flunkyball:'<circle cx="17" cy="36" r="12"/><path d="M7 30q12 2 14 17M16 24q-2 9 13 13 M35 47h13V24l-4-7V8h-6v9l-4 7v7 M36 9h10m-9 19h11m-11 9h11"/>',
-  hedge:'<path d="M5 26q23-29 46 0-23 29-46 0 M10 47L47 8"/><circle cx="28" cy="26" r="9"/>',
-  maslHole:'<path d="M8 9h40v38H8z M18 9v14h9 M36 47V32H21v7"/><circle cx="37" cy="20" r="5"/>',
+  hedge:'<path d="M23 45H11a8 8 0 0 1-3-15 10 10 0 0 1 11-14c3-12 21-10 21 3a10 10 0 0 1 9 15 M19 45V28m0 8-6-5m6 8 6-7 M39 26c-4 6-9 12-9 16a9 9 0 0 0 18 0c0-4-5-10-9-16Z"/>',
+  maslHole:'<path d="m7 39 33-14 4 9-35 9z M35 28l3 8 M44 24l4 9 M43 19c-10-6 10-8-1-15 M35 21c-9-5 5-7-2-12"/>',
   ronnyBattle:'<path d="M6 9h43v27H28L15 47V36H6z M16 20h22M16 27h13"/>',
 };
 const icon=(id:GameId)=>'<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[id]+'</svg>';
@@ -27,7 +27,7 @@ export class Arcade {
   private labels:Record<string,HTMLElement>;
   private round:Round|null=null;
   private arena:Arena|null=null;
-  private onScore:((points:number)=>void)|null=null;
+  private onScore:((round:Round)=>void)|null=null;
   private best=0;
   private recordImproved=false;
   private saved=false;
@@ -35,7 +35,7 @@ export class Arcade {
   private lastDraw=0;
   private lastSize=0;
   private heldPointer:number|null=null;
-  private keys=new Set<string>();
+  private holdClick=false;
   records:Readonly<Record<string,ActivityResult>>={};
   private practice:Partial<Record<GameId,number>>={};
   private lastLayout='';
@@ -59,6 +59,7 @@ export class Arcade {
           <div id="arc-progress"></div>
           <div class="arc-record"><small>BESTWERT</small><b id="arc-best"></b></div>
         </header>
+        <div class="arc-guards" hidden><span id="arc-olli">Olli</span><span id="arc-gundula">Gundula</span></div>
         <div class="arc-console">
           <div class="arc-message" aria-live="polite">
             <div id="arc-step" class="arc-caption"></div>
@@ -97,9 +98,19 @@ export class Arcade {
       if(this.round?.phase==='power'){this.round.retryAim();this.sync();}
       else this.restart();
     });
+    // Touch can retarget the synthetic click to "Noch mal" when a hold ends a game.
+    this.play.addEventListener('pointerdown',()=>{this.holdClick=false;},true);
+    this.play.addEventListener('click',e=>{
+      if(!this.holdClick||!e.detail)return;
+      this.holdClick=false;
+      e.stopPropagation();
+      e.preventDefault();
+    },true);
     this.action.addEventListener('pointerdown',e=>{
       const p=this.round?.phase;
-      if(this.paused||e.button!==0||this.heldPointer!==null||p!=='walk'&&p!=='charge')return;
+      if(e.button!==0||this.heldPointer!==null)return;
+      this.holdClick=!this.paused&&(p==='relieve'||p==='draw'||p==='charge');
+      if(!this.holdClick)return;
       this.heldPointer=e.pointerId;this.action.setPointerCapture(e.pointerId);
       this.round?.press();this.sync();
     });
@@ -113,18 +124,9 @@ export class Arcade {
     this.action.addEventListener('lostpointercapture',cancel);
     this.action.addEventListener('pointercancel',cancel);
     this.action.addEventListener('click',()=>{
-      if(this.paused || !['walk','charge','flight','feedback'].includes(this.round?.phase??''))this.press();
+      if(this.paused || !['relieve','draw','charge','flight','feedback'].includes(this.round?.phase??''))this.press();
     });
     this.choices.forEach((b,i)=>b.addEventListener('click',()=>this.press(i)));
-    const steer=(event:PointerEvent)=>{
-      if(this.paused||this.round?.phase!=='roll'||!this.arena||event.target!==this.play)return;
-      const pos=this.arena.boardPoint(event.clientX/root.clientWidth,event.clientY/root.clientHeight);
-      if(pos)this.round.target=pos;
-    };
-    this.play.addEventListener('pointerdown',e=>{
-      if(this.round?.phase==='roll'&&e.target===this.play){this.play.setPointerCapture(e.pointerId);steer(e);}
-    });
-    this.play.addEventListener('pointermove',e=>{if(e.buttons)steer(e);});
     window.addEventListener('keydown',e=>this.keyboard(e,true));
     window.addEventListener('keyup',e=>this.keyboard(e,false));
     document.addEventListener('visibilitychange',()=>{if(document.hidden)this.pause(true);});
@@ -135,7 +137,7 @@ export class Arcade {
     const r=this.round;
     if(!r)return null;
     return {id:r.id,phase:r.phase,stage:r.stage,held:r.held,value:r.value,aim:r.aim,power:r.power,beam:r.beam,
-      distance:r.distance,ball:r.ball,speaking:r.speaking,steps:r.steps,score:r.score,scores:r.scores,paused:this.paused};
+      relieved:r.relieved,guard:r.guard,caught:r.caught,drawGoal:r.drawGoal,speaking:r.speaking,steps:r.steps,score:r.score,scores:r.scores,paused:this.paused};
   }
   training(from:HTMLElement){
     this.focusBack=from;
@@ -152,7 +154,7 @@ export class Arcade {
     });
     this.gallery.querySelector<HTMLButtonElement>('button')?.focus({preventScroll:true});
   }
-  open(id:GameId,best:number,report:((score:number)=>void)|null){
+  open(id:GameId,best:number,report:((round:Round)=>void)|null){
     this.modal(true);
     this.onScore=report;
     this.best=best;
@@ -160,6 +162,7 @@ export class Arcade {
     this.gallery.hidden=true;
     this.play.hidden=false;
     this.root.dataset.game=id;
+    this.labels['arc-olli'].parentElement!.hidden=id!=='hedge';
     this.labels['arc-icon'].innerHTML=icon(id);
     this.labels['arc-mode'].textContent=(report?'Platzrunde':'Training')+'  /  '+games[id][1];
     this.labels['activity-title'].textContent=games[id][0];
@@ -172,7 +175,7 @@ export class Arcade {
     this.arena?.dispose();
     this.arena=null;
     this.round=null;
-    this.keys.clear();
+    this.holdClick=false;
     this.heldPointer=null;
     this.onScore=null;
     this.paused=false;
@@ -189,7 +192,7 @@ export class Arcade {
     this.round=new Round(this.round.id);
     this.paused=this.saved=false;
     this.heldPointer=null;
-    this.keys.clear();
+    this.holdClick=false;
     this.previous=this.lastDraw=0;
     this.lastLayout='';
     this.sync();
@@ -200,7 +203,7 @@ export class Arcade {
     if(!r||r.phase==='done'||r.phase==='ready')return;
     this.paused=on;
     this.heldPointer=null;
-    r.cancelHold();this.keys.clear();
+    r.cancelHold();
     this.previous=0;
     this.sync();
     if(on)this.action.focus();
@@ -215,20 +218,13 @@ export class Arcade {
   private keyboard(e:KeyboardEvent,down:boolean){
     const r=this.round;
     if(!r||e.metaKey||e.altKey||e.ctrlKey)return;
-    if(!['Space','Enter','KeyE','KeyR','KeyP','KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Digit1','Digit2','Digit3'].includes(e.code))return;
+    if(!['Space','Enter','KeyE','KeyR','KeyP','KeyA','KeyD','ArrowLeft','ArrowRight','Digit1','Digit2','Digit3'].includes(e.code))return;
     if(e.code==='Enter'&&e.target instanceof HTMLButtonElement&&e.target!==this.action&&this.root.contains(e.target))return;
     e.stopImmediatePropagation();
     e.preventDefault();
     if(e.repeat)return;
-    if(down)this.keys.add(e.code);else this.keys.delete(e.code);
     if(e.code==='KeyP'&&down){this.pause(!this.paused);return;}
     if(this.paused){if(down&&['Space','Enter','KeyE'].includes(e.code))this.pause(false);return;}
-    const axis=(a:string,b:string)=>Number(this.keys.has(a)||this.keys.has(b));
-    if(r.phase==='roll'){
-      r.axis.x=axis('KeyD','ArrowRight')-axis('KeyA','ArrowLeft');
-      r.axis.z=axis('KeyS','ArrowDown')-axis('KeyW','ArrowUp');
-      if(r.axis.x||r.axis.z)r.target=null;
-    }
     if(down&&e.code==='KeyR'){
       if(r.phase==='done')this.restart();
       else if(r.phase==='power'){r.retryAim();this.sync();}
@@ -262,6 +258,9 @@ export class Arcade {
       this.sync();
     }
     this.arena.draw(r,renderer,aspect);
+    if(r.id==='hedge'){
+      this.arena.placeLabels(this.labels['arc-olli'],this.labels['arc-gundula']);
+    }
     return true;
   }
 
@@ -271,7 +270,7 @@ export class Arcade {
     if(r.phase==='done'&&!this.saved){
       this.saved=true;
       const n=r.score;
-      if(this.onScore)this.onScore(n);
+      if(this.onScore)this.onScore(r);
       else{
         this.practice[r.id]=Math.max(n,this.practice[r.id]??0);
         try{localStorage.setItem(practiceKey,JSON.stringify(this.practice));}catch{ /* Session only */ }
@@ -292,14 +291,25 @@ export class Arcade {
       v=r.power;center=.5-(r.cup.z+.71)/POWER_SPAN;
       width=2*Math.sqrt(Math.max(0,.098**2-(r.currentAim-r.cup.x)**2))/POWER_SPAN;
     }
-    if(r.phase==='walk'||sprint||r.phase==='roll'){
-      v=sprint?r.steps/8:r.phase==='roll'?r.stage/3:r.distance;
+    if(sprint)v=r.steps/8;
+    if(r.phase==='relieve'){
+      v=r.relieved;
+      meter.style.setProperty('--bladder',pct(v));
+    }
+    if(r.phase==='draw'){v=r.value;center=r.drawGoal;width=2*r.drawZone;}
+    const drawSignal=r.phase==='draw'?(r.onTarget?'release':v>center?'late':'early'):'';
+    if(r.id==='hedge'){
+      const bladder=this.labels['arc-progress'];
+      const text='Entleert · '+Math.floor(100*r.relieved)+' %';
+      if(bladder.textContent!==text)bladder.textContent=text;
     }
     if(v>=0)needle.style.left=pct(v);
-    const key=[r.phase,r.stage,r.speaking,r.answers.length,r.steps,r.phase==='walk'?r.beam:'',r.held,r.tries,this.paused,r.hit,r.alarms].join('/');
+    const key=[r.phase,r.stage,r.speaking,r.answers.length,r.steps,r.beam,r.guard,drawSignal,r.held,r.tries,this.paused,r.hit].join('/');
     if(this.lastLayout===key)return;
     this.lastLayout=key;
     this.root.dataset.phase=r.phase;
+    this.root.dataset.beam=r.beam;
+    this.root.dataset.guard=r.guard;
     this.root.dataset.medal=r.phase!=='done'||r.score<58?'':r.score>=86?'gold':r.score>=73?'silver':'bronze';
     this.root.dataset.paused=String(this.paused);
     const done=r.phase==='done';
@@ -309,15 +319,15 @@ export class Arcade {
     zone.hidden=width===0;
     zone.style.left=pct(center-width/2);zone.style.width=pct(width);
     this.labels['arc-best'].textContent=this.best+' / 100';
-    this.labels['arc-progress'].innerHTML=[0,1,2].map(i=>{
-      const passed=r.id==='hedge'?r.distance>=(i+1)/3:r.scores[i]!==undefined;
-      const good=r.id==='hedge'||(r.scores[i]??0)>=(r.id==='flunkyball'?(i===0?23:17):58);
+    if(r.id!=='hedge')this.labels['arc-progress'].innerHTML=[0,1,2].map(i=>{
+      const passed=r.scores[i]!==undefined;
+      const good=(r.scores[i]??0)>=(r.id==='flunkyball'?(i===0?23:17):58);
       return '<b class="'+(passed?good?'won':'miss':r.stage===i?'current':'')+'">'+(passed?good?'✓':'×':i+1)+'</b>';
     }).join('');
     let label='', hint='', action='', headline='', tone='';
     switch(r.phase){
       case 'ready':
-        label='Spielregeln · Ab 58 Punkten gewonnen';
+        label=r.id==='hedge'?'Blase leeren · Ungesehen bleiben':'Spielregeln · Ab 58 Punkten gewonnen';
         hint=games[r.id][2];
         action='Runde starten';break;
       case 'charge':
@@ -339,14 +349,16 @@ export class Arcade {
         hint='Drücke links und rechts abwechselnd. Acht Schritte in sechs Sekunden!';break;
       case 'wait':label='Reaktion';hint='Erst bei STOPP drücken!';action='Warten …';break;
       case 'stop':label='Jetzt!';headline='STOPP';action='Stopp';tone='warn';break;
-      case 'walk':
-        label='Alarm '+r.alarms+' / 3 · Abschnitt '+(r.stage+1);
-        headline=r.beam==='safe'?'Weg frei':r.beam==='warn'?'Loslassen!':'Stillhalten!';
+      case 'relieve':
+        label=r.beam==='safe'?'Beide schauen weg':r.guard+(r.beam==='warn'?' dreht sich um':' schaut her');
+        headline=r.beam==='safe'?(r.held?'Läuft …':'Jetzt brunsen!'):r.beam==='warn'?'Loslassen!':'Warten!';
         tone=r.beam==='safe'?'good':'warn';
-        action=r.held?'Loslassen':'Schleichen';break;
-      case 'roll':
-        label='Loch '+(r.stage+1)+' / 3';
-        hint='Lenke die Kugel ins goldene Loch. Tippe auf die Bahn oder nutze die Pfeiltasten.';break;
+        action=r.held?'Loslassen':r.beam==='safe'?'Brunsen · halten':'Nicht brunsen';break;
+      case 'draw':
+        label='Zug '+(r.stage+1)+' / 3 · Bei Masl';
+        headline=!r.held?'Am Loch ziehen':r.onTarget?'Jetzt loslassen!':drawSignal==='late'?'Hustenreiz!':'Noch halten …';
+        tone=r.onTarget?'good':drawSignal==='late'?'warn':'';
+        action=r.held?'Loslassen':'Ziehen · halten';break;
       case 'watch':
         label='Runde '+(r.stage+1)+' / 3 · '+r.pattern.length+' Sprüche merken';
         headline=r.speaking<0?'…':(r.speaking+1)+' · '+moves[r.speaking];break;
@@ -354,7 +366,7 @@ export class Arcade {
         label='Dein Konter · '+r.answers.length+' / '+r.pattern.length;
         hint=r.answers.length?'Deine Folge  '+r.answers.map(i=>i+1).join('   ·   '):'Wiederhole Ronnys Sprüche mit 1, 2 und 3.';break;
       case 'feedback':
-        label=r.id==='hedge'?'Alarm '+r.alarms+' / 3':r.lastPoints+' Punkte';
+        label=r.lastPoints+' Punkte';
         headline=r.message;tone=r.hit?'good':'warn';break;
       case 'done':
         label=r.score>=86?'Gold':r.score>=73?'Silber':r.score>=58?'Bronze':'Ziel · 58 Punkte';
@@ -366,6 +378,8 @@ export class Arcade {
     }
     if(done&&r.score>=58)hint=r.id==='flunkyball'?'Wurf '+r.scores[0]+' · Sprint '+r.scores[1]+' · Reaktion '+r.scores[2]:
       r.scores.length===3?'Einzelwertungen  '+r.scores.join('  ·  '):r.message;
+    if(done&&r.id==='maslHole')hint=(r.score>=58?'Masl nickt. „Komm ans Loch!“':'Masl meint, du hast das Timing noch nicht raus.')+' · '+r.scores.join(' / ');
+    if(done&&r.id==='hedge'&&r.caught) label='Erwischt · '+r.guard;
     if(this.paused){label='Pause';headline='Durchatmen';hint='Deine Runde wartet.';action='Weiter';tone='';}
     if(done&&r.id==='flunkyball'&&(r.falseStart||r.steps<8))hint=r.message;
     this.labels['arc-step'].textContent=label;
