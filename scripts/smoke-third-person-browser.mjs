@@ -72,9 +72,15 @@ try {
       if (id === 'hedge' || id === 'maslHole') {
         const station = await evaluate(session, `window.__talesThirdPerson.snapshot().activity`);
         assert(station.phase === (id === 'hedge' ? 'relieve' : 'draw'), 'Unexpected game at ' + id);
+        if (id === 'hedge') {
+          await evaluate(session, `for(let i=0;i<5;i++){
+            window.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyA'}));
+            window.dispatchEvent(new KeyboardEvent('keyup', {code:'KeyA'}));
+          }`);
+        }
         await evaluate(session, `window.dispatchEvent(new KeyboardEvent('keydown', {code:'Space'}))`);
         await waitFor(session, `window.__talesThirdPerson.snapshot().activity`, 5000,
-          s => s.held && (id === 'hedge' ? s.relieved > 0 : s.value > 0));
+          s => s.held && (id === 'hedge' ? s.relieved > 0 : s.drawn > 0));
         await evaluate(session, `window.dispatchEvent(new KeyboardEvent('keyup', {code:'Space'}))`);
       }
       await evaluate(session, `document.querySelector('#activity-close').click()`);

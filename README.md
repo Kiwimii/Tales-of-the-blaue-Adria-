@@ -25,14 +25,14 @@ Der goldene Weg führt zu einer erreichbaren Stelle am Ziel. Auf der Karte sind 
 
 | Station | So spielst du |
 | --- | --- |
-| Flip Cup | Halte den Knopf oder die Leertaste und lass im goldenen Bereich los. Drei Becher, drei unterschiedliche Zielbereiche. |
-| Beer Pong | Peile mit zwei Tastendrücken erst die Richtung und dann die Tiefe an. Triff jeweils den goldenen Becher. Mit R kannst du vor dem Wurf neu zielen. |
-| Flunkyball | Triff die Flasche in höchstens drei Versuchen. Drücke achtmal abwechselnd A und D oder die beiden Lauftasten. Warte auf STOPP und reagiere sofort. |
-| In die Hecke brunsen | Halte gedrückt, um dich zu erleichtern. Lass bei Gelb los, bevor Olli oder Gundula herschaut. Wirst du beim Pinkeln erwischt, ist der Versuch vorbei. |
-| Komm ans Loch | Masl formt mit seinen Händen ein Loch. Der Joint steckt zwischen seinen kleinen Fingern. Halte zum Ziehen gedrückt und lass im goldenen Bereich los. Drei Züge zählen, zu langes Halten führt zum Husten. |
-| Ronnys Frustduell | Merke dir zwei, drei und schließlich vier Sprüche und wiederhole sie mit den drei Tasten oder den Ziffern 1 bis 3. |
+| Flip Cup | Wische vom Becher nach oben. Strecke und Richtung bestimmen Drehung und Landepunkt. Die Flugbahn wird bei einem Treffer türkis. Mit der Tastatur stellst du den Wurf per Pfeiltasten ein und flippst mit der Leertaste. |
+| Beer Pong | Ziehe das Visier zum goldenen Becher. Achte auf die Windfahne und korrigiere seitlich. Mit „Aufsetzer“ oder B kannst du über die Tischplatte spielen. Bestätige mit „Werfen“ oder der Leertaste. |
+| Flunkyball | Ziele auf das Etikett. Nach dem Treffer lenkst du Jule durch drei Lücken zwischen den Kühlboxen. Ziehe quer über den Strand oder steuere mit A und D. Mindestens zwei Tore zählen für einen Sieg. |
+| In die Hecke brunsen | Halte auf die goldenen Blätter und lenke den Strahl seitlich zum nächsten Ziel. Lass bei Gelb los, bevor Olli oder Gundula herschaut. Wirst du beim Pinkeln erwischt, ist der Versuch vorbei. |
+| Komm ans Loch | Masl formt mit seinen Händen ein Loch. Der Joint steckt zwischen seinen kleinen Fingern. Halte den Ring und folge seinen Händen. Außerhalb steigt der Hustenreiz. Du kannst einen Zug unterbrechen und wieder aufnehmen. |
+| Ronnys Frustduell | Antworte mit einer der drei Gesprächsoptionen oder den Ziffern 1 bis 3. Deine Entscheidungen beeinflussen Ronnys nächste Behauptung und beide Frustwerte. Nach drei Wortwechseln gewinnt, wer weniger Frust hat. Bei Gleichstand ist die Station noch offen. |
 
-Du kannst mit Leertaste oder E starten und Aktionen ausführen. P pausiert die Runde, Esc verlässt sie. Nach dem Ergebnis startet R eine Revanche. Ein abgebrochener Versuch zählt nicht. Fertige Ergebnisse werden sofort gespeichert. Bronze gibt es ab 58, Silber ab 73 und Gold ab 86 Punkten.
+Du kannst mit Leertaste oder E starten und Aktionen ausführen. Pfeiltasten und WASD bewegen Visier, Strahl und Cursor. Halte an der Hecke und bei Masl dabei die Leertaste. P pausiert die Runde, Esc verlässt sie. Nach dem Ergebnis startet R eine Revanche. Ein abgebrochener Versuch zählt nicht. Fertige Ergebnisse werden sofort gespeichert. Bronze gibt es ab 58, Silber ab 73 und Gold ab 86 Punkten.
 
 ## Starten und testen
 

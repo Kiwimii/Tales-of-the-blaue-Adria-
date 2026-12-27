@@ -1,8 +1,8 @@
 import * as T from 'three';
 import { camper } from '../camper';
 import { batchScenery } from '../landscape';
-import { character, glow, gold, mesh, cylinder, navy, pose, red, ring, shade, teal } from './set';
-import type { Round } from './round';
+import { character, glow, gold, mesh, cylinder, cream, navy, pose, red, ring, shade, teal } from './set';
+import { bushes, type Round } from './round';
 
 function zelthecke(g:T.Group){
   const leaves=new T.Group();
@@ -63,9 +63,26 @@ export function hedgeScene(g:T.Group,reduced:boolean,heads:T.Vector3[]){
     new T.MeshBasicMaterial({transparent:true,opacity:.2,depthWrite:false,side:T.DoubleSide}));
   g.add(beam);
   const footprint=ring(g,gold,.54,.016,0,.021,0);
+  // Stretch the stream from its fixed origin to the player's horizontal aim.
   const arc=new T.QuadraticBezierCurve3(
-    new T.Vector3(-.43,.715,.62), new T.Vector3(.08,1.05,.21), new T.Vector3(.62,.42,-.33));
-  const stream=glow(mesh(g,new T.TubeGeometry(arc,22,.012,7,false),0xffda73,0,0,0),.57);
+    new T.Vector3(0,.715,.62), new T.Vector3(.5,1.05,.21), new T.Vector3(1,.46,-.20));
+  const stream=glow(mesh(g,new T.TubeGeometry(arc,22,.009,7,false),0xffda73,-.43,0,0),.57);
+  const patches=bushes.map(x=>{
+    const bush=new T.Group();bush.position.set(x,.46,-.038);g.add(bush);
+    const leaves=Array.from({length:6},(_,i)=>{
+      const a=i/6*Math.PI*2;
+      const leaf=glow(mesh(bush,new T.SphereGeometry(.062,8,6),0x92be4a,.09*Math.cos(a),.09*Math.sin(a),0),.07);
+      leaf.scale.set(1.46,.65,.29);leaf.rotation.z=a;
+      return leaf;
+    });
+    const rim=glow(ring(bush,gold,.214,.011,0,0,.02),.58);
+    rim.rotation.x=0;
+    return {bush,leaves,rim};
+  });
+  const focusRing=glow(ring(g,cream,.079,.011,0,.46,.085));
+  focusRing.rotation.x=0;
+  const fireflies=new T.InstancedMesh(new T.SphereGeometry(.011,5,4),new T.MeshBasicMaterial({color:0xffe786}),28);
+  fireflies.frustumCulled=false;g.add(fireflies);
   const drops=new T.InstancedMesh(new T.SphereGeometry(.014,6,4),new T.MeshBasicMaterial({color:0xffe69b}),24);
   drops.frustumCulled=false;
   g.add(drops);
@@ -82,12 +99,33 @@ export function hedgeScene(g:T.Group,reduced:boolean,heads:T.Vector3[]){
     const color=r.beam==='danger'?red:r.beam==='warn'?gold:teal;
     pose(hero,clock,0,active?.52:.18,active?.52:.18);
     hero.userData.body.rotation.x=active?.065:0;
+    patches.forEach(({bush,leaves,rim},i)=>{
+      const done=r.relieved>=(i+1)/3,now=r.patch===i&&!done;
+      bush.rotation.z=now?clock*.41:0;
+      rim.visible=now;
+      leaves.forEach(leaf=>{
+        leaf.material.color.setHex(done?teal:now?gold:0x478443);
+        leaf.material.emissiveIntensity=now?.65:done?.14:0;
+      });
+    });
+    focusRing.position.x=r.x;
+    focusRing.visible=r.phase==='relieve';
+    focusRing.material.color.setHex(r.aligned?teal:cream);
+    for(let i=0;i<28;i++){
+      dot.position.set(3.2*Math.sin(i*12.3)+.12*Math.cos(clock*.8+i),.43+Math.cos(i*15)*.71+.65+.12*Math.sin(clock+i),-.56+Math.cos(i*7)*.98);
+      dot.scale.setScalar(.6+.42*Math.sin(clock*1.52+i));
+      dot.updateMatrix();fireflies.setMatrixAt(i,dot.matrix);
+    }
+    fireflies.instanceMatrix.needsUpdate=true;
+    stream.scale.x=.43+r.x;
+    hero.rotation.y=2.58-.38*r.x;
     stream.visible=drops.visible=active;
     if(active){
       for(let i=0;i<24;i++){
         const t=(clock*2.7+i*.618)%1;
-        if(i<11)arc.getPoint(t,dot.position);
-        else dot.position.set(.5+.13*Math.cos(i*1.35)*t,.51+.55*t-.78*t*t,-.19+.23*t*Math.abs(Math.sin(i)));
+        if(i<11){
+          arc.getPoint(t,dot.position);dot.position.x=dot.position.x*stream.scale.x-.43;
+        }else dot.position.set(r.x+.13*Math.cos(i*1.35)*t,.51+.55*t-.78*t*t,-.19+.23*t*Math.abs(Math.sin(i)));
         dot.scale.setScalar(i<11?1.12:1-t*.65);
         dot.updateMatrix();drops.setMatrixAt(i,dot.matrix);
       }

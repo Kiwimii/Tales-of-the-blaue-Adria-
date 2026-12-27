@@ -56,6 +56,13 @@ export function cup(parent:T.Object3D,color:number){
   parent.add(model);
   const wall=mesh(model,new T.CylinderGeometry(.145,.097,.285,36,1,true),color,0,0,0);
   wall.material.side=T.DoubleSide;
+  wall.material.roughness=.38;
+  // Screen-printed sunrise on the front, just above the lower band.
+  const badge=mesh(model,new T.CircleGeometry(.039,22),cream,0,.003,.124);
+  badge.rotation.x=-.165;
+  const stamp=mesh(model,new T.CircleGeometry(.021,20),color,0,.003,.126);
+  stamp.rotation.x=-.165;
+  box(model,color,.07,.009,.006,0,-.006,.126);
   cylinder(model,0x522728,.095,.01,0,-.139,0);
   ring(model,cream,.145,.011,0,.1425,0);
   for(const y of [-.09,-.07,.079,.098])ring(model,color,.121+.168*y,.0045,0,y,0);
@@ -66,6 +73,22 @@ export function cup(parent:T.Object3D,color:number){
 export function table(root:T.Group,width:number,depth:number,y:number){
   box(root,0x72442c,width+.075,.115,depth+.07,0,y-.075,0);
   box(root,0x125555,width,.035,depth,0,y-.0175,0);
+  const mark=new T.Group();root.add(mark);
+  mark.position.set(0,y+.001,depth>2?.38:.148);
+  const s=depth>2?.23:.126;
+  for(let i=0;i<32;i++){
+    const a=2*Math.PI*i/32;
+    const ray=box(mark,i%4?0x38827c:0xe9b25e,.009,.001,s*(i%2?.28:.49),1.2*s*Math.sin(a),0,1.2*s*Math.cos(a));
+    ray.rotation.y=a;
+  }
+  for(const k of [.63,.79,.9])ring(mark,0x469589,s*k,.003,0,0,0);
+  for(const p of mark.children)p.userData.rigid=true;
+  batchScenery(mark,true);
+  box(root,gold,width+.079,.014,depth+.074,0,y-.067,0);
+  for(let i=0;i<9;i++){
+    const rivet=mesh(root,new T.SphereGeometry(.012,8,6),gold,(i-4)*width*.116,y-.099,depth/2+.039);
+    rivet.scale.z=.52;
+  }
   for(const s of [-1,1]){
     box(root,cream,.014,.003,depth-.08,(width/2-.044)*s,y,0);
     box(root,cream,width-.08,.003,.014,0,y,(depth/2-.044)*s);
@@ -97,16 +120,30 @@ export function lakeside(scene:T.Scene,id:GameId,high:boolean){
   const sky=new T.Mesh(new T.SphereGeometry(64,24,16),new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,
     uniforms:{
+      dusk:{value:dusk?1:0}, time:waterTime,
       top:{value:new T.Color(dusk?0x15204c:sunset?0x5377af:0x3799d9)},
       base:{value:new T.Color(dusk?0xd0799d:sunset?0xffba70:0xffe6be)},
     },
     vertexShader:`varying vec3 dir;
       void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec3 dir;uniform vec3 top,base;
+    fragmentShader:`varying vec3 dir;uniform vec3 top,base;uniform float dusk,time;
+      float hash(vec2 p) {return fract(sin(dot(mod(p,91.),vec2(23.41,77.13)))*3456.7);}
+      float noise(vec2 p) {
+        vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
+      }
       void main(){
         vec3 n=normalize(dir);float sun=dot(n,normalize(vec3(.32,.134,-1.)));
         vec3 color=mix(base,top,smoothstep(-.06,.32,n.y));
-        color+=vec3(1.,.73,.34)*pow(max(0.,sun),65.)*.7+vec3(1.)*smoothstep(.9984,.9989,sun);
+        vec2 uv=n.xy/max(.4,-n.z);
+        vec2 p=uv*vec2(4.,22.) + vec2(time*.013,5.);
+        float cloud=noise(p)*.65+noise(p*2.7)*.23+noise(p*5.7)*.12;
+        color=mix(color,mix(vec3(1.,.85,.68),vec3(.28,.19,.38),dusk),smoothstep(.52,.81,cloud)*smoothstep(.035,.18,n.y)*.45);
+        vec2 grid=uv*78.;
+        float star=hash(floor(grid));
+        float twinkle=.74+.25*sin(2.*time+star*350.);
+        color+=dusk*step(.91,star)*(1.-smoothstep(.018,.11,length(fract(grid)-.5)))*twinkle*smoothstep(.04,.31,n.y);
+        color+=mix(vec3(1.,.62,.25),vec3(.21,.32,.6),dusk)*pow(max(0.,sun),88.)*.76+vec3(1.)*smoothstep(.9984,.9989,sun);
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`
@@ -122,6 +159,8 @@ export function lakeside(scene:T.Scene,id:GameId,high:boolean){
         float wave=sin(p.y*6.+shift+uTime)*.58+cos(p.y*16.+p.x*3.4-uTime+shift)*.42;
         float glare=exp(-pow(abs(p.x-.28*p.y),2.)/8.);
         vec3 c=mix(deep,light,.13+wave*.06+.29*smoothstep(5.,29.,p.y)+glare*(.15+.66*smoothstep(.75,.99,wave)));
+        float spark=sin(p.x*12.+p.y*4.+uTime*2.)*cos(p.y*18.-shift);
+        c+=vec3(1.,.88,.59)*smoothstep(.68,.995,spark)*(.18+.82*glare);
         gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
       }`
@@ -188,6 +227,19 @@ export function lakeside(scene:T.Scene,id:GameId,high:boolean){
       mesh(fixed,new T.TubeGeometry(chord,24,.024,5,false),cream,0,0,0);
     }
   }
+  // Paper lanterns on the pier, with slatted caps and warm bulbs.
+  if(id!=='hedge'&&id!=='flunkyball'){
+    for(const s of [-1,1]){
+      const x=s*2.4;
+      for(const z of [-2.84,-.7,1.4]){
+        cylinder(fixed,navy,.124,.05,x,.803,z);
+        const lamp=glow(mesh(fixed,new T.SphereGeometry(.121,12,8),0xffbd66,x,.953,z),1.32);
+        lamp.scale.y=1.27;
+        cylinder(fixed,navy,.082,.041,x,1.096,z);
+        for(const y of [.887,.954,1.02])ring(fixed,0xbb672c,.117,.006,x,y,z);
+      }
+    }
+  }
   // Catenary of pennants over the play area.
   if(id!=='maslHole'){
     const h=id==='beerPong'?1.91:id==='hedge'?2.78:id==='flipCup'?1.75:id==='flunkyball'?2.02:2.47;
@@ -199,7 +251,7 @@ export function lakeside(scene:T.Scene,id:GameId,high:boolean){
       triangle.moveTo(-.154,0);triangle.lineTo(.14,0);triangle.lineTo(0,-.235);
       const flag=mesh(fixed,new T.ShapeGeometry(triangle),[red,gold,teal,cream][(i+12)%4],x,y,-3.5);
       flag.rotation.z=x*.07;
-      if(dusk)glow(mesh(fixed,new T.SphereGeometry(.044,8,6),gold,x+.185,y-.035,-3.48),2);
+      if(dusk||sunset)glow(mesh(fixed,new T.SphereGeometry(.044,8,6),gold,x+.185,y-.035,-3.48),2);
     }
     mesh(fixed,new T.TubeGeometry(new T.CatmullRomCurve3(points),30,.012,5,false),navy,0,0,0);
     for(const s of [-1,1])cylinder(fixed,0x614236,.06,h+.95,s*4.62,(h+.95)/2-.08,-3.5);

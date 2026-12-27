@@ -1,201 +1,172 @@
-import { describe, it, expect } from 'vitest';
-import { GameStore } from '../src/game/state/GameStore';
-import { applyStationResult } from '../src/third-person/games/results';
-import { Round, games, THROW_SPAN, POWER_SPAN, type GameId, type Phase } from '../src/third-person/games/round';
+import { describe,it,expect } from 'vitest';
+import { Round, games, gateDistance, type GameId, type Phase } from '../src/third-person/games/round';
 import { CIRCUIT } from '../src/third-person/progression';
+import { applyStationResult } from '../src/third-person/games/results';
+import { GameStore } from '../src/game/state/GameStore';
 
-function advance(r:Round,seconds:number,fps=60){
-  for(let n=0;n<Math.round(fps*seconds);n++)r.tick(1/fps);
+function play(id:GameId,n=.33){
+  const r=new Round(id,()=>n);r.press();return r;
 }
 function until(r:Round,phase:Phase){
-  for(let n=0;n<600&&r.phase!==phase;n++)r.tick(1/60);
+  for(let n=0;n<1000&&r.phase!==phase;n++)r.tick(1/60);
   expect(r.phase).toBe(phase);
 }
-function resolve(r:Round){
-  const next=r.stage===2?'done':'feedback';
-  until(r,next);
-  if(next==='feedback')advance(r,1.05);
-}
-function play(id:GameId){
-  const r=new Round(id,()=>.33);
-  r.press();
-  return r;
-}
-
 function memoryStore(){
   const data=new Map<string,string>();
   return new GameStore({getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)});
 }
+function race(){
+  const r=play('flunkyball');
+  r.aim(r.bottle,.46);r.press();until(r,'race');r.press();return r;
+}
 
 describe('3D stations',()=>{
-  it('covers exactly the six games that count towards the circuit',()=>{
+  it('covers exactly the six circuit games',()=>{
     expect(Object.keys(games).sort()).toEqual(CIRCUIT.map(([id])=>id).sort());
   });
-  for(const fps of [30,60,120]){
-    it('can land three independent flips at '+fps+' fps',()=>{
-      const r=play('flipCup');
-      for(let i=0;i<3;i++){
-        r.press();
-        while(r.value<r.flipGoal)r.tick(1/fps);
-        r.release();
-        expect(r.phase).toBe('flight');
-        r.press();
-        resolve(r);
-      }
-      expect(r.phase).toBe('done');
-      expect(r.score).toBeGreaterThanOrEqual(97);
+  for(const id of ['beerPong','flipCup','flunkyball'] as const){
+    it(id+' requires a spatial input and never aims by waiting',()=>{
+      const r=play(id), start=[r.x,r.y], phase=r.phase;
+      r.tick(6);r.press();r.release();
+      expect([r.x,r.y]).toEqual(start);expect(r.phase).toBe(phase);
+      r.nudge(1,1);
+      expect(r.x).toBeGreaterThan(start[0]);
+      r.press();expect(r.phase).toBe('flight');
+      const pos=[r.x,r.y];
+      r.aim(0,.3);r.nudge(-1,1);r.press();
+      expect([r.x,r.y]).toEqual(pos);
     });
   }
-  it('does not throw on pointer cancellation or accept input after the result',()=>{
+  it('keeps three independent flipped cup landings and scores off-axis error',()=>{
     const r=play('flipCup');
-    r.press();advance(r,.5);r.cancelHold();r.release();
-    expect(r.value).toBe(0);
-    for(let i=0;i<3;i++){r.press();advance(r,2);r.release();resolve(r);}
-    expect(r.score).toBeLessThan(58);
-    const scores=[...r.scores];r.press();r.tick(1);
-    expect(r.scores).toEqual(scores);
-  });
-
-  it('targets three physical cup centres and permits re-aiming before a throw',()=>{
-    const r=play('beerPong');
-    r.press();r.retryAim();
-    expect(r.phase).toBe('aim');
     for(let i=0;i<3;i++){
-      const target=.5+r.cup.x/THROW_SPAN;
-      while(r.aim<target) r.tick(.01);
-      r.press();
-      while(r.power<.5-(r.cup.z+.71)/POWER_SPAN)r.tick(.01);
-      r.press();
-      expect(r.hit).toBe(true);
-      resolve(r);
+      const target=r.flipGoal;
+      r.aim(target.x+(i===1?.26:0),target.z);r.press();until(r,'feedback');
+      expect(r.hit).toBe(i!==1);
+      r.tick(1.3);
     }
-    expect(r.score).toBeGreaterThan(98);
-    expect(r.scores).toHaveLength(3);
+    expect(r.phase).toBe('done');
+    expect(r.landings).toHaveLength(3);
+    expect(r.score).toBeGreaterThan(58);
+    expect(r.score).toBeLessThan(90);
   });
-  it('rejects off-axis shots even at the correct distance',()=>{
-    const r=play('beerPong');
-    for(let i=0;i<3;i++){r.press();r.press();expect(r.hit).toBe(false);resolve(r);}
+  it('distinguishes short and long gestures and cannot win by flipping straight up',()=>{
+    const r=play('flipCup');
+    for(let i=0;i<3;i++){
+      r.aim(r.flipStart,i===0?-.51:.49);
+      r.press();until(r,'feedback');
+      expect(r.message).toMatch(i===0?/Schwung/:/kurz/);
+      r.tick(1.3);
+    }
     expect(r.score).toBeLessThan(58);
   });
-  it('requires a throw, eight alternating steps and a valid response',()=>{
-    const r=play('flunkyball');
-    advance(r,.77);r.press();until(r,'sprint');
-    r.press(1);expect(r.steps).toBe(0);
-    for(let i=0;i<8;i++){advance(r,.24);r.press(i%2);}
-    until(r,'stop');
-    advance(r,.18);r.press();
-    expect(r.phase).toBe('done');
-    expect(r.score).toBeGreaterThan(95);
+  it('plays both lanes in wind with direct and bank shots',()=>{
+    for(const n of [.12,.8]){
+      const r=play('beerPong',n);
+      for(let i=0;i<3;i++){
+        r.aim(r.cup.x,r.cup.z);
+        expect(r.aligned).toBe(i===0);
+        const before=Math.abs(r.drift);
+        if(i===1){r.toggleBank();expect(Math.abs(r.drift)).toBeLessThan(before);}
+        r.aim(r.cup.x-r.drift,r.cup.z);r.press();
+        expect(r.hit).toBe(true);
+        until(r,'feedback');r.tick(1.32);
+      }
+      expect(new Set(r.cups).size).toBe(3);
+      expect(r.score).toBeGreaterThan(94);
+    }
   });
-  it('does not award a win for a false start or timeout',()=>{
+  it('must fit entirely in the rim, including diagonal shots',()=>{
+    const r=play('beerPong');r.aim(r.cup.x+.08,r.cup.z+.08);r.press();
+    expect(r.hit).toBe(false);
+  });
+  it('requires both throw axes and ends after three misses',()=>{
     const r=play('flunkyball');
-    advance(r,.77);r.press();until(r,'sprint');
-    for(let i=0;i<8;i++)r.press(i%2);
-    r.press();
-    expect(r.phase).toBe('done');
-    expect(r.score).toBeLessThan(58);
-    const slow=play('flunkyball');
-    advance(slow,.77);slow.press();until(slow,'done');
-    expect(slow.score).toBeLessThan(58);
-    const missed=play('flunkyball');
-    for(let i=0;i<3;i++){missed.press();advance(missed,1.2);}
-    expect(missed.phase).toBe('done');
-    expect(missed.score).toBe(0);
+    for(let n=0;n<3;n++){
+      r.aim(n===0?0:r.bottle,n===0?.3:1.55);r.press();r.tick(1.2);
+    }
+    expect(r.phase).toBe('done');expect(r.score).toBe(0);
+  });
+  it('cannot beat the slalom by standing still or teleport between lanes',()=>{
+    const r=race();r.aim(1,0);r.tick(.01);
+    expect(r.runner).toBeLessThan(.04);
+    r.tick(7);expect(r.phase).toBe('done');expect(r.score).toBeLessThan(58);
   });
   for(const fps of [20,60,120]){
-    it('empties the bladder unseen with pauses for both guards at '+fps+' fps',()=>{
-      const store=memoryStore();
-      const r=play('hedge');
-      const guards=new Set<string>();
+    it('can steer through all three beach gates at '+fps+' fps',()=>{
+      const r=race();
+      for(let i=0;i<fps*7&&r.phase==='sprint';i++){
+        r.aim(r.gates[r.passed.length]??0,0);r.tick(1/fps);
+      }
+      expect(r.passed).toHaveLength(gateDistance.length);
+      expect(r.score).toBe(100);expect(r.phase).toBe('done');
+    });
+    it('empties the bladder by aiming at each patch and avoiding both guards at '+fps+' fps',()=>{
+      const store=memoryStore(),r=play('hedge'),guards=new Set<string>(),spots=new Set<number>();
       for(let i=0;i<fps*26&&r.phase==='relieve';i++){
-        if(r.beam==='safe')r.press();else {r.release();guards.add(r.guard);}
+        if(r.beam==='safe'){spots.add(r.spot);r.aim(r.spot,0);r.press();}
+        else {r.release();guards.add(r.guard);}
         r.tick(1/fps);
       }
       expect(guards).toEqual(new Set(['Olli','Gundula']));
-      expect(r.relieved).toBe(1);
-      expect(r.caught).toBe(false);
-      expect(r.score).toBeGreaterThanOrEqual(86);
-      expect(r.phase).toBe('done');
+      expect(spots.size).toBe(3);
+      expect(r.relieved).toBe(1);expect(r.score).toBeGreaterThanOrEqual(86);
       applyStationResult(store,r);
       expect(store.snapshot().needs.bladder).toBe(0);
       expect(store.snapshot().flags.hedgeCleanGetaway).toBe(true);
     });
+    it('follows all three draws and persists their effect at '+fps+' fps',()=>{
+      const r=play('maslHole'),store=memoryStore();
+      for(let i=0;i<3;i++){
+        r.press();
+        for(let j=0;j<fps*4&&r.phase==='draw';j++){
+          r.aim(r.holeX,r.holeY);r.tick(1/fps);
+        }
+        expect(r.phase).toBe('feedback');r.tick(1.24);
+      }
+      expect(r.score).toBe(100);
+      expect(store.snapshot().needs.highness).toBe(0);
+      applyStationResult(store,r);
+      expect(store.snapshot().needs.highness).toBe(42);
+      expect(store.snapshot().flags.maslHoleMastered).toBe(true);
+    });
   }
-  it('stops immediately when spotted, even if an entire inspection fits inside one frame',()=>{
+  it('will not fill the hedge objective by waiting or holding in the wrong place',()=>{
+    const r=play('hedge');r.press();r.tick(1.2);expect(r.relieved).toBe(0);
+    r.aim(r.spot,0);r.tick(.35);r.cancelHold();const v=r.relieved;r.tick(1.6);
+    expect(r.relieved).toBe(v);expect(r.beam).toBe('danger');
+    r.press();expect(r.caught).toBe(true);
+  });
+  it('either guard catches the player even on a long frame',()=>{
     for(const name of ['Olli','Gundula']){
       const store=memoryStore(),before=store.snapshot().needs.bladder;
-      const r=play('hedge');
-      if(name==='Gundula')r.tick(3.9);
-      r.press();r.tick(10);
-      expect(r.phase).toBe('done');
-      expect(r.caught).toBe(true);
-      expect(r.message).toContain(name);
-      expect(r.score).toBeLessThan(58);
-      expect(r.relieved).toBeGreaterThan(0);
-      expect(r.relieved).toBeLessThan(1);
-      applyStationResult(store,r);
+      const r=play('hedge');if(name==='Gundula')r.tick(4.05);
+      r.aim(r.spot,0);r.press();r.tick(10);
+      expect(r.caught).toBe(true);expect(r.message).toContain(name);
+      expect(r.score).toBeLessThan(58);applyStationResult(store,r);
       expect(store.snapshot().needs.bladder).toBeGreaterThan(0);
       expect(store.snapshot().needs.bladder).toBeLessThan(before);
     }
   });
-  it('keeps progress on release, stops on cancellation and catches even a short tap while watched',()=>{
-    const r=play('hedge');
-    r.press();advance(r,1);r.cancelHold();
-    const previous=r.relieved;
-    advance(r,2);
-    expect(r.relieved).toBe(previous);
-    expect(r.beam).toBe('danger');
-    r.press();r.release();
-    expect(r.caught).toBe(true);
-    expect(r.phase).toBe('done');
+  it('requires tracking at Masl and cancels without spending a draw',()=>{
+    const r=play('maslHole');r.press();r.tick(.3);r.cancelHold();
+    const p=r.drawn;r.tick(8);expect(r.drawn).toBe(p);expect(r.scores).toEqual([]);
+    r.aim(.31,.18);r.press();until(r,'feedback');
+    expect(r.message).toContain('Husten');expect(r.scores).toEqual([0]);
   });
-  it('replays increasingly long emote sequences, including repeated calls',()=>{
-    const r=play('ronnyBattle');
-    for(let i=0;i<3;i++){
-      expect(r.pattern).toHaveLength(i+2);
-      r.press(2);expect(r.answers).toEqual([]);
-      until(r,'answer');
-      for(const correct of r.pattern)r.press(correct);
-      resolve(r);
-    }
-    expect(r.score).toBe(100);
-    const wrong=play('ronnyBattle');
-    for(let i=0;i<3;i++){
-      until(wrong,'answer');for(const m of wrong.pattern)wrong.press((m+1)%3);resolve(wrong);
-    }
-    expect(wrong.score).toBe(0);
-  });
-  it('scores three timed draws at Masl and applies the established campaign effects',()=>{
-    const store=memoryStore(), r=play('maslHole');
-    expect(games.maslHole[2]).toContain('zwischen seinen kleinen Fingern');
-    for(let i=0;i<3;i++){
-      expect(r.phase).toBe('draw');
-      r.press();
-      while(r.value<r.drawGoal)r.tick(1/60);
-      r.release();resolve(r);
-    }
-    expect(r.phase).toBe('done');
-    expect(r.score).toBeGreaterThan(95);
-    expect(store.snapshot().needs.highness).toBe(0);
-    applyStationResult(store,r);
-    expect(store.snapshot().needs.highness).toBe(42);
-    expect(store.snapshot().flags.maslHoleMastered).toBe(true);
-  });
-  it('cancels a draw without spending the attempt and distinguishes short draws from coughing',()=>{
-    const r=play('maslHole');
-    r.press();advance(r,.65);r.cancelHold();r.release();
-    expect(r.value).toBe(0);
-    expect(r.scores).toEqual([]);
-    r.press();advance(r,.18);r.release();
-    expect(r.message).toContain('früh');
-    resolve(r);
-    for(let i=1;i<3;i++){
-      r.press();until(r,'feedback');
-      expect(r.message).toContain('Husten');
-      r.release();resolve(r);
-    }
-    expect(r.phase).toBe('done');
-    expect(r.scores).toEqual([0,0,0]);
-    expect(r.score).toBe(0);
+  it('different replies change the next topic and the outcome at the lake stage',()=>{
+    const playDuel=(rank:number)=>{
+      const r=play('ronnyBattle');const topics=[];
+      for(let i=0;i<3;i++){
+        expect(r.phase).toBe('answer');topics.push(r.duel.topic);
+        r.press(-1);r.tick(18);expect(r.phase).toBe('answer');
+        r.press(r.duel.order.indexOf(rank));expect(r.phase).toBe('feedback');
+        r.tick(20);expect(r.phase).toBe('feedback');r.press();
+      }
+      expect(r.phase).toBe('done');return {r,topics};
+    };
+    const win=playDuel(0),loss=playDuel(2);
+    expect(win.r.score).toBe(100);expect(loss.r.score).toBeLessThan(58);
+    expect(win.topics[1]).not.toBe(loss.topics[1]);
   });
 });

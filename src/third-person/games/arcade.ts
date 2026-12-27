@@ -1,7 +1,8 @@
 import type { ActivityResult } from '../progression';
 import type { WebGLRenderer } from 'three';
 import { Arena } from './arena';
-import { games, moves, Round, FLIP_ZONE, THROW_SPAN, POWER_SPAN, type GameId } from './round';
+import { Controls } from './controls';
+import { games, Round, type GameId } from './round';
 import './arcade.css';
 
 const icons:Record<GameId,string>={
@@ -34,8 +35,7 @@ export class Arcade {
   private previous=0;
   private lastDraw=0;
   private lastSize=0;
-  private heldPointer:number|null=null;
-  private holdClick=false;
+  private input:Controls;
   records:Readonly<Record<string,ActivityResult>>={};
   private practice:Partial<Record<GameId,number>>={};
   private lastLayout='';
@@ -67,7 +67,7 @@ export class Arcade {
             <p id="activity-text"></p>
           </div>
           <div class="arc-controls">
-            <div id="arc-track" class="timing-track" hidden><span id="arc-zone"></span><i id="activity-needle"></i></div>
+            <div id="arc-track" class="timing-track" hidden><i id="arc-risk"></i></div>
             <div class="arc-row">
               <button id="arc-retry" type="button" hidden>Noch mal</button>
               <button id="activity-action" type="button"></button>
@@ -94,38 +94,12 @@ export class Arcade {
     });
     this.labels['activity-close'].addEventListener('click',()=>this.close());
     this.labels['arc-pause'].addEventListener('click',()=>this.pause(!this.paused));
+    this.input=new Controls(this.play,this.action,()=>this.paused?null:this.round,()=>this.arena,()=>this.sync());
     this.replay.addEventListener('click',()=>{
-      if(this.round?.phase==='power'){this.round.retryAim();this.sync();}
+      if(this.round?.phase==='aim'){this.round.toggleBank();this.sync();}
       else this.restart();
     });
-    // Touch can retarget the synthetic click to "Noch mal" when a hold ends a game.
-    this.play.addEventListener('pointerdown',()=>{this.holdClick=false;},true);
-    this.play.addEventListener('click',e=>{
-      if(!this.holdClick||!e.detail)return;
-      this.holdClick=false;
-      e.stopPropagation();
-      e.preventDefault();
-    },true);
-    this.action.addEventListener('pointerdown',e=>{
-      const p=this.round?.phase;
-      if(e.button!==0||this.heldPointer!==null)return;
-      this.holdClick=!this.paused&&(p==='relieve'||p==='draw'||p==='charge');
-      if(!this.holdClick)return;
-      this.heldPointer=e.pointerId;this.action.setPointerCapture(e.pointerId);
-      this.round?.press();this.sync();
-    });
-    this.action.addEventListener('pointerup',e=>{
-      if(this.heldPointer!==e.pointerId)return;
-      this.heldPointer=null;this.round?.release();this.sync();
-    });
-    const cancel=(e:PointerEvent)=>{
-      if(e.pointerId===this.heldPointer){this.heldPointer=null;this.round?.cancelHold();this.sync();}
-    };
-    this.action.addEventListener('lostpointercapture',cancel);
-    this.action.addEventListener('pointercancel',cancel);
-    this.action.addEventListener('click',()=>{
-      if(this.paused || !['relieve','draw','charge','flight','feedback'].includes(this.round?.phase??''))this.press();
-    });
+    this.action.addEventListener('click',()=>this.press());
     this.choices.forEach((b,i)=>b.addEventListener('click',()=>this.press(i)));
     window.addEventListener('keydown',e=>this.keyboard(e,true));
     window.addEventListener('keyup',e=>this.keyboard(e,false));
@@ -136,8 +110,11 @@ export class Arcade {
   get state(){
     const r=this.round;
     if(!r)return null;
-    return {id:r.id,phase:r.phase,stage:r.stage,held:r.held,value:r.value,aim:r.aim,power:r.power,beam:r.beam,
-      relieved:r.relieved,guard:r.guard,caught:r.caught,drawGoal:r.drawGoal,speaking:r.speaking,steps:r.steps,score:r.score,scores:r.scores,paused:this.paused};
+    return {id:r.id,phase:r.phase,stage:r.stage,held:r.held,x:r.x,y:r.y,aligned:r.aligned,bank:r.bank,
+      beam:r.beam,relieved:r.relieved,guard:r.guard,caught:r.caught,drawn:r.drawn,cough:r.cough,
+      impactX:r.impactX,drift:r.drift,cup:r.cup,flipGoal:r.flipGoal,bottle:r.bottle,runner:r.runner,lane:r.lane,
+      gates:r.gates,passed:r.passed,spot:r.spot,holeX:r.holeX,holeY:r.holeY,
+      topic:r.duel.topic,options:r.duel.options,score:r.score,scores:r.scores,paused:this.paused};
   }
   training(from:HTMLElement){
     this.focusBack=from;
@@ -175,8 +152,7 @@ export class Arcade {
     this.arena?.dispose();
     this.arena=null;
     this.round=null;
-    this.holdClick=false;
-    this.heldPointer=null;
+    this.input.reset();
     this.onScore=null;
     this.paused=false;
     this.labels['arc-pause'].hidden=true;
@@ -191,8 +167,7 @@ export class Arcade {
     this.recordImproved=false;
     this.round=new Round(this.round.id);
     this.paused=this.saved=false;
-    this.heldPointer=null;
-    this.holdClick=false;
+    this.input.reset();
     this.previous=this.lastDraw=0;
     this.lastLayout='';
     this.sync();
@@ -201,43 +176,24 @@ export class Arcade {
   private pause(on:boolean){
     const r=this.round;
     if(!r||r.phase==='done'||r.phase==='ready')return;
+    this.input.reset();
     this.paused=on;
-    this.heldPointer=null;
     r.cancelHold();
     this.previous=0;
     this.sync();
     if(on)this.action.focus();
   }
-  private press(i=0){
+  private press(i=-1){
     if(!this.round)return;
     if(this.paused){this.pause(false);return;}
     if(this.round.phase==='done'){this.close();return;}
     this.round.press(i);
+    this.lastDraw=0;
     this.sync();
   }
   private keyboard(e:KeyboardEvent,down:boolean){
-    const r=this.round;
-    if(!r||e.metaKey||e.altKey||e.ctrlKey)return;
-    if(!['Space','Enter','KeyE','KeyR','KeyP','KeyA','KeyD','ArrowLeft','ArrowRight','Digit1','Digit2','Digit3'].includes(e.code))return;
-    if(e.code==='Enter'&&e.target instanceof HTMLButtonElement&&e.target!==this.action&&this.root.contains(e.target))return;
-    e.stopImmediatePropagation();
-    e.preventDefault();
-    if(e.repeat)return;
-    if(e.code==='KeyP'&&down){this.pause(!this.paused);return;}
-    if(this.paused){if(down&&['Space','Enter','KeyE'].includes(e.code))this.pause(false);return;}
-    if(down&&e.code==='KeyR'){
-      if(r.phase==='done')this.restart();
-      else if(r.phase==='power'){r.retryAim();this.sync();}
-      return;
-    }
-    if(['Space','Enter','KeyE'].includes(e.code)){
-      if(r.phase==='sprint'||r.phase==='answer')return;
-      if(down)this.press();else {r.release();this.sync();}
-    }else if(down&&r.phase==='answer'&&e.code.startsWith('Digit')) this.press(Number(e.code.slice(-1))-1);
-    else if(down&&r.phase==='sprint'){
-      if(['ArrowLeft','KeyA','Digit1'].includes(e.code))this.press(0);
-      if(['ArrowRight','KeyD','Digit2'].includes(e.code))this.press(1);
-    }
+    if(!this.round)return;
+    this.input.key(e,down,this.paused,on=>this.pause(on),value=>this.press(value),()=>this.restart());
   }
 
   draw(time:number, renderer:WebGLRenderer,aspect:number,reduced:boolean){
@@ -254,6 +210,7 @@ export class Arcade {
     const delta=this.previous?Math.max(0,Math.min(.1,(time-this.previous)*.001)):0;
     this.previous=time;
     if(!this.paused){
+      this.input.tick(delta);
       r.tick(delta);
       this.sync();
     }
@@ -278,123 +235,112 @@ export class Arcade {
       this.recordImproved=n>this.best;
       this.best=Math.max(this.best,n);
     }
-    const sprint=r.phase==='sprint', duel=r.phase==='answer';
-    const meter=this.labels['arc-track'],needle=this.labels['activity-needle'],zone=this.labels['arc-zone'];
-    let v=-1, center=0, width=0;
-    if(r.phase==='charge'){v=r.value;center=r.flipGoal;width=2*FLIP_ZONE;}
-    if(r.phase==='aim'){
-      v=r.aim;
-      if(r.id==='flunkyball'){center=.5;width=.49/2.65;}
-      else {center=.5+r.cup.x/THROW_SPAN;width=.196/THROW_SPAN;}
+    const phase=r.phase,done=phase==='done',duel=r.id==='ronnyBattle';
+    const active=phase==='relieve'||phase==='draw'||phase==='sprint';
+    const percent=phase==='relieve'?r.relieved:phase==='sprint'?r.elapsed/6:r.drawn;
+    if(active){
+      this.labels['arc-track'].style.setProperty('--amount',pct(percent));
+      this.labels['arc-risk'].style.width=pct(Math.min(1,r.cough));
     }
-    if(r.phase==='power'){
-      v=r.power;center=.5-(r.cup.z+.71)/POWER_SPAN;
-      width=2*Math.sqrt(Math.max(0,.098**2-(r.currentAim-r.cup.x)**2))/POWER_SPAN;
+    const progress=this.labels['arc-progress'];
+    if(r.id==='hedge'||r.id==='flunkyball'&&['race','sprint','done'].includes(phase)){
+      const text=r.id==='hedge'?'Entleert · '+Math.floor(100*r.relieved)+' %':'Tore · '+r.passed.filter(Boolean).length+' / 3';
+      if(progress.textContent!==text)progress.textContent=text;
     }
-    if(sprint)v=r.steps/8;
-    if(r.phase==='relieve'){
-      v=r.relieved;
-      meter.style.setProperty('--bladder',pct(v));
-    }
-    if(r.phase==='draw'){v=r.value;center=r.drawGoal;width=2*r.drawZone;}
-    const drawSignal=r.phase==='draw'?(r.onTarget?'release':v>center?'late':'early'):'';
-    if(r.id==='hedge'){
-      const bladder=this.labels['arc-progress'];
-      const text='Entleert · '+Math.floor(100*r.relieved)+' %';
-      if(bladder.textContent!==text)bladder.textContent=text;
-    }
-    if(v>=0)needle.style.left=pct(v);
-    const key=[r.phase,r.stage,r.speaking,r.answers.length,r.steps,r.beam,r.guard,drawSignal,r.held,r.tries,this.paused,r.hit].join('/');
+    const key=[phase,r.stage,r.aligned,r.touched,r.beam,r.guard,r.patch,r.held,r.tries,this.paused,r.hit,r.bank,r.passed.length,r.id==='hedge'&&r.x<r.spot].join('/');
     if(this.lastLayout===key)return;
     this.lastLayout=key;
-    this.root.dataset.phase=r.phase;
+    this.root.dataset.phase=phase;
     this.root.dataset.beam=r.beam;
     this.root.dataset.guard=r.guard;
-    this.root.dataset.medal=r.phase!=='done'||r.score<58?'':r.score>=86?'gold':r.score>=73?'silver':'bronze';
+    this.root.dataset.locked=String(r.aligned);
+    this.root.dataset.medal=!done||r.score<58?'':r.score>=86?'gold':r.score>=73?'silver':'bronze';
     this.root.dataset.paused=String(this.paused);
-    const done=r.phase==='done';
-    const pause=this.labels['arc-pause'];
-    pause.hidden=r.phase==='ready'||done||this.paused;
-    meter.hidden=v<0||this.paused;
-    zone.hidden=width===0;
-    zone.style.left=pct(center-width/2);zone.style.width=pct(width);
+    this.labels['arc-pause'].hidden=phase==='ready'||done||this.paused;
+    this.labels['arc-track'].hidden=!active||this.paused;
+    this.labels['arc-risk'].hidden=phase!=='draw';
     this.labels['arc-best'].textContent=this.best+' / 100';
-    if(r.id!=='hedge')this.labels['arc-progress'].innerHTML=[0,1,2].map(i=>{
-      const passed=r.scores[i]!==undefined;
-      const good=(r.scores[i]??0)>=(r.id==='flunkyball'?(i===0?23:17):58);
-      return '<b class="'+(passed?good?'won':'miss':r.stage===i?'current':'')+'">'+(passed?good?'✓':'×':i+1)+'</b>';
-    }).join('');
+    if(duel){
+      progress.innerHTML='<span>Du <b>'+r.duel.player+'</b></span><i>Frust</i><span>Ronny <b>'+r.duel.enemy+'</b></span>';
+    }else if(r.id!=='hedge'&&!(r.id==='flunkyball'&&['race','sprint','done'].includes(phase))){
+      progress.innerHTML=[0,1,2].map(i=>{
+        const tries=r.id==='flunkyball';
+        const passed=tries?r.tries>i:r.scores[i]!==undefined;
+        const good=tries?r.hit&&r.tries===i+1:(r.scores[i]??0)>=58;
+        return '<b class="'+(passed?good?'won':'miss':(tries?r.tries:r.stage)===i?'current':'')+'">'+(passed?good?'✓':'×':i+1)+'</b>';
+      }).join('');
+    }
     let label='', hint='', action='', headline='', tone='';
-    switch(r.phase){
+    const touch=matchMedia('(pointer:coarse)').matches;
+    switch(phase){
       case 'ready':
-        label=r.id==='hedge'?'Blase leeren · Ungesehen bleiben':'Spielregeln · Ab 58 Punkten gewonnen';
-        hint=games[r.id][2];
-        action='Runde starten';break;
-      case 'charge':
-        label='Flip '+(r.stage+1)+' / 3 · Schwung';
-        hint='Knopf oder Leertaste halten. Im goldenen Bereich loslassen.';
-        action=r.held?'Loslassen':'Halten';break;
+        label=duel?'Drei Wortwechsel':r.id==='hedge'?'Blase leeren · Ungesehen bleiben':'Spielregeln · Ab 58 Punkten gewonnen';
+        hint=games[r.id][2];action='Runde starten';break;
+      case 'flip':
+        label='Flip '+(r.stage+1)+' / 3 · '+(r.aligned?'Im Ring':'Zielring treffen');
+        hint=touch?'Nach oben wischen und seitlich lenken. Die Punkte zeigen die Landung.':'Nach oben ziehen und loslassen. Oder mit Pfeiltasten zielen und mit Leertaste flippen.';
+        action=touch?'':'Flippen';break;
       case 'aim':
-        label=r.id==='flunkyball'?'Flasche treffen · Versuch '+(r.tries+1)+' / 3':'Wurf '+(r.stage+1)+' / 3 · Richtung';
-        hint=r.id==='flunkyball'?(r.tries?'Daneben! Du hast noch eine Chance.':'Wirf, sobald das Visier auf der Flasche liegt.'):'Stoppe das Visier auf Höhe des goldenen Bechers.';
-        action=r.id==='flunkyball'?'Werfen':'Ausrichten';break;
-      case 'power':
-        label='Wurf '+(r.stage+1)+' / 3 · Wurfstärke';
-        hint=width?'Triff die goldene Zone für die richtige Tiefe.':'Seitlich vorbei. Du kannst neu zielen.';
-        action='Werfen';break;
-      case 'flight':
-        label='In der Luft';hint=r.id==='flipCup'?'Schafft er die Drehung?':'Jetzt zählt die Flugbahn.';break;
+        if(r.id==='beerPong'){
+          label='Wurf '+(r.stage+1)+' / 3 · '+(r.wind===0?'Windstill':r.wind>0?'Seitenwind →':'← Seitenwind');
+          hint=(r.bank?'Aufsetzer · weniger Wind, +4 Punkte. ':'Direktwurf. ')+(touch?'Visier auf dem Tisch verschieben.':'Mit Maus oder Pfeiltasten zielen.');
+          action='Werfen';
+        }else{
+          label='Flasche treffen · Versuch '+(r.tries+1)+' / 3';
+          hint=(r.tries?'Daneben! ':'')+'Visier auf die Flasche ziehen'+(touch?'.':' oder Pfeiltasten nutzen.');
+          action='Werfen';
+        }
+        break;
+      case 'flight':label=r.id==='flipCup'?'In der Luft':r.bank?'Aufsetzer':'Wurf';break;
+      case 'race':
+        label='Treffer! · Slalom';
+        hint='Lenke Jule durch die drei goldenen Tore. '+(touch?'Zieh nach links und rechts.':'Zieh seitlich oder nutze A und D.');
+        action='Loslaufen';break;
       case 'sprint':
-        label='Sprint · '+r.steps+' / 8';
-        hint='Drücke links und rechts abwechselnd. Acht Schritte in sechs Sekunden!';break;
-      case 'wait':label='Reaktion';hint='Erst bei STOPP drücken!';action='Warten …';break;
-      case 'stop':label='Jetzt!';headline='STOPP';action='Stopp';tone='warn';break;
+        label='Slalom · '+(r.passed.length===3?'Zielgerade':'Tor '+(r.passed.length+1)+' / 3');
+        headline=r.passed.length===3?'Ins Ziel!':r.gates[r.passed.length]<0?'← Links':r.gates[r.passed.length]>0?'Rechts →':'Mitte';
+        hint=r.passed.at(-1)===false?'Kühlbox erwischt! '+(touch?'Seitlich ziehen.':'A / D zum Lenken.'):touch?'Zum Lenken seitlich ziehen.':'A / D oder seitlich ziehen.';break;
       case 'relieve':
-        label=r.beam==='safe'?'Beide schauen weg':r.guard+(r.beam==='warn'?' dreht sich um':' schaut her');
-        headline=r.beam==='safe'?(r.held?'Läuft …':'Jetzt brunsen!'):r.beam==='warn'?'Loslassen!':'Warten!';
+        label=r.beam==='safe'?'Blätter '+(r.patch+1)+' / 3 · Beide schauen weg':r.guard+(r.beam==='warn'?' dreht sich um':' schaut her');
+        headline=r.beam==='safe'?(r.held&&r.aligned?'Läuft …':r.held?(r.x<r.spot?'Weiter rechts →':'← Weiter links'):'Auf die Blätter zielen'):r.beam==='warn'?'Loslassen!':'Warten!';
         tone=r.beam==='safe'?'good':'warn';
-        action=r.held?'Loslassen':r.beam==='safe'?'Brunsen · halten':'Nicht brunsen';break;
+        hint=touch?'Halten und den Strahl seitlich lenken.':'Mit der Maus ziehen oder Leertaste halten und mit A / D lenken.';break;
       case 'draw':
-        label='Zug '+(r.stage+1)+' / 3 · Bei Masl';
-        headline=!r.held?'Am Loch ziehen':r.onTarget?'Jetzt loslassen!':drawSignal==='late'?'Hustenreiz!':'Noch halten …';
-        tone=r.onTarget?'good':drawSignal==='late'?'warn':'';
-        action=r.held?'Loslassen':'Ziehen · halten';break;
-      case 'watch':
-        label='Runde '+(r.stage+1)+' / 3 · '+r.pattern.length+' Sprüche merken';
-        headline=r.speaking<0?'…':(r.speaking+1)+' · '+moves[r.speaking];break;
+        label='Zug '+(r.stage+1)+' / 3 · '+(r.held&&!r.aligned?'Hustenreiz':'Masls Hände');
+        headline=!r.held?'Am Loch ziehen':r.aligned?'Dranbleiben …':'Zurück in den Ring!';
+        tone=r.held&&!r.aligned?'warn':r.held?'good':'';
+        hint=touch?'Dem Ring folgen. Du kannst auch darunter ziehen.':'Mit der Maus folgen oder Leertaste halten und mit Pfeilen lenken.';break;
       case 'answer':
-        label='Dein Konter · '+r.answers.length+' / '+r.pattern.length;
-        hint=r.answers.length?'Deine Folge  '+r.answers.map(i=>i+1).join('   ·   '):'Wiederhole Ronnys Sprüche mit 1, 2 und 3.';break;
+        label='Ronny · Wortwechsel '+(r.stage+1)+' / 3';
+        headline=r.duel.line;
+        break;
       case 'feedback':
-        label=r.lastPoints+' Punkte';
-        headline=r.message;tone=r.hit?'good':'warn';break;
+        label=duel?'Dein Konter · '+r.duel.options[r.duel.choice]:r.lastPoints+' Punkte';
+        headline=r.message;tone=r.hit?'good':'warn';
+        if(duel)action=r.stage===2?'Ergebnis':'Weiter';
+        break;
       case 'done':
         label=r.score>=86?'Gold':r.score>=73?'Silber':r.score>=58?'Bronze':'Ziel · 58 Punkte';
         if(this.recordImproved) label+=' · Neuer Bestwert';
         headline=r.score+' / 100 Punkte';
-        hint=r.message+(r.scores.length===3?'  ·  '+r.scores.join('  /  '):'');
-        tone=r.score>=58?'good':'warn';
-        action=this.onScore?'Zum Platz':'Spieleauswahl';break;
+        hint=duel?(r.score>=58?'Ronny ist sprachlos. Zum ersten Mal.':'Ronny holt zum nächsten Monolog aus.'):
+          r.id==='flunkyball'||r.id==='hedge'?r.message:'Einzelwertungen  '+r.scores.join('  ·  ');
+        if(r.id==='hedge'&&r.caught)label='Erwischt · '+r.guard;
+        tone=r.score>=58?'good':'warn';action=this.onScore?'Zum Platz':'Spieleauswahl';break;
     }
-    if(done&&r.score>=58)hint=r.id==='flunkyball'?'Wurf '+r.scores[0]+' · Sprint '+r.scores[1]+' · Reaktion '+r.scores[2]:
-      r.scores.length===3?'Einzelwertungen  '+r.scores.join('  ·  '):r.message;
-    if(done&&r.id==='maslHole')hint=(r.score>=58?'Masl nickt. „Komm ans Loch!“':'Masl meint, du hast das Timing noch nicht raus.')+' · '+r.scores.join(' / ');
-    if(done&&r.id==='hedge'&&r.caught) label='Erwischt · '+r.guard;
     if(this.paused){label='Pause';headline='Durchatmen';hint='Deine Runde wartet.';action='Weiter';tone='';}
-    if(done&&r.id==='flunkyball'&&(r.falseStart||r.steps<8))hint=r.message;
     this.labels['arc-step'].textContent=label;
     this.labels['activity-text'].textContent=hint;
     this.labels['activity-result'].textContent=headline;
     this.labels['activity-result'].dataset.tone=tone;
     this.action.textContent=action;
     this.action.hidden=!action;
-    this.action.classList.toggle('held',r.held);
-    this.replay.hidden=(!done&&r.phase!=='power')||this.paused;
-    this.replay.textContent=done?'Noch mal':'Neu zielen';
+    this.action.disabled=!this.paused&&(phase==='aim'||phase==='flip')&&!r.touched;
+    this.replay.hidden=(!done&&!(phase==='aim'&&r.id==='beerPong'))||this.paused;
+    this.replay.textContent=done?'Noch mal':r.bank?'Direktwurf':'Aufsetzer';
     this.choices.forEach((b,i)=>{
-      b.hidden=this.paused||(!duel&&(!sprint||i>1));
-      b.textContent=sprint?(i?'D · Rechts':'A · Links'):(i+1)+' · '+moves[i];
-      b.classList.toggle('next',sprint&&i===r.steps%2);
+      b.hidden=this.paused||phase!=='answer';
+      if(!b.hidden)b.textContent=(touch?'':(i+1)+' · ')+r.duel.options[i];
     });
   }
 }

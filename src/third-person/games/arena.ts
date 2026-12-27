@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { flightPoint } from '../pong';
-import { cupPositions, Round, type GameId } from './round';
+import { cupPositions, flipRings, gateDistance, Round, type GameId } from './round';
 import { hedgeScene } from './hedge';
 import { maslScene } from './masl';
 import { lakeside, character, pose, box, mesh, ring, shade, cylinder, cup, table, glow, gold, cream, teal, red, navy } from './set';
@@ -9,6 +9,21 @@ type Paint = (r:Round)=>void;
 const lerp = T.MathUtils.lerp;
 const clamp = (x:number) => T.MathUtils.clamp(x,0,1);
 const palette=[0xff7959,0x53cab9,0xf5bd47];
+
+function trajectory(g:T.Group){
+  const trail=new T.InstancedMesh(new T.SphereGeometry(.014,8,6),new T.MeshBasicMaterial({color:cream}),24);
+  const m=new T.Matrix4();trail.frustumCulled=false;g.add(trail);
+  return (visible:boolean,lock:boolean,point:(u:number)=>{x:number;y:number;z:number})=>{
+    trail.visible=visible;
+    if(!visible)return;
+    trail.material.color.setHex(lock?0x60ffe1:0xfff4bf);
+    for(let i=0;i<24;i++){
+      const p=point((i+1)/24);
+      trail.setMatrixAt(i,m.makeTranslation(p.x,p.y,p.z));
+    }
+    trail.instanceMatrix.needsUpdate=true;
+  };
+}
 
 export class Arena {
   readonly scene=new T.Scene();
@@ -86,69 +101,110 @@ export class Arena {
     this.sparks.visible=true;
   }
 
+  private readonly ray=new T.Raycaster();
+  private readonly plane=new T.Plane();
+  private readonly world=new T.Vector3();
+
+  point(r:Round,x:number,y:number){
+    this.ray.setFromCamera(new T.Vector2(x*2-1,1-y*2),this.camera);
+    const p=this.world;
+    if(r.id==='beerPong'){
+      this.plane.setComponents(0,1,0,-1.055);
+      if(this.ray.ray.intersectPlane(this.plane,p))r.aim(p.x,p.z);
+      return;
+    }
+    const race=r.phase==='sprint'||r.phase==='race';
+    const z=r.id==='hedge'?-.12:r.id==='maslHole'?.78:race?-1.91+clamp(r.elapsed/6)*4.37:-1.085;
+    this.plane.setComponents(0,0,1,-z);
+    if(!this.ray.ray.intersectPlane(this.plane,p))return;
+    if(r.id==='maslHole')r.aim(p.x,p.y-1.432);
+    else r.aim(p.x,p.y);
+  }
+
   private beerPong(g:T.Group):Paint{
-    this.frame(new T.Vector3(0,2.13,3.54),new T.Vector3(0,1.17,0),40,1.96);
+    this.frame(new T.Vector3(0,2.50,3.32),new T.Vector3(0,1.21,0),41,2.24);
     table(g,1.68,2.82,.77);
     const balls=cupPositions.map(({x,z},i)=>{
       const m=cup(g,red);m.position.set(x,.9125,z);
-      ring(g,cream,.183,.007,x,.778,z);
-      const halo=glow(ring(g,gold,.17,.014,x,1.057,z),1.2);
+      ring(g,cream,.171,.005,x,.778,z);
+      const halo=glow(ring(g,gold,.17,.011,x,1.057,z),1.2);
+      const liquid=cylinder(m,0xde8b38,.122,.009,0,.041,0);
+      liquid.material.roughness=.15;
       return {m,halo,i};
     });
+    const fans=[character(g,'andre',-1.34,-1.94),character(g,'jule',1.34,-1.94)];
     for(const s of [-1,1]){
       box(g,gold,.02,.006,.42,.68*s,.772,.95);
       box(g,gold,.02,.006,.15,.61*s,.772,.95);
     }
     const ball=mesh(g,new T.SphereGeometry(.047,24,16),0xffd24f,0,1,0);
+    ball.material.roughness=.22;
     const shadow=shade(g,.066,0,.779,0);
-    const cross=glow(ring(g,cream,.054,.009,0,1.074,0));
-    const trail=new T.InstancedMesh(new T.SphereGeometry(.0135,8,6),new T.MeshBasicMaterial({color:0xfff0ae}),17);
-    const m=new T.Matrix4();trail.frustumCulled=false;g.add(trail);
-    return r=>{
-      const active=r.phase==='aim'||r.phase==='power'||r.phase==='ready';
-      const t=r.phase==='flight'?r.elapsed:active?0:1.16;
-      const x=r.phase==='ready'?0:r.currentAim,z=r.phase==='ready'?-.46:r.currentDepth;
-      for(const entry of balls){
-        const sunk=(r.scores[entry.i]??0)>=58 || (entry.i===r.stage&&r.hit&&t>.74);
-        entry.halo.visible=entry.i===r.stage&&!sunk;
-        const wall=entry.m.children[0];
-        if(wall instanceof T.Mesh)wall.material.color.setHex(sunk?teal:entry.i===r.stage?gold:red);
-        entry.m.position.y=.9125;
-        if(sunk&&entry.i===r.stage)entry.m.position.y+=.05*Math.sin(Math.PI*clamp((t-.74)/.26));
+    const cross=glow(ring(g,cream,.058,.009,0,1.071,0));
+    const bounce=ring(g,teal,.09,.009,0,.782,0);
+    const trail=trajectory(g);
+    const pennant=new T.Group();g.add(pennant);
+    cylinder(g,cream,.013,.93,.84,1.23,-1.3);
+    pennant.position.set(.84,1.63,-1.3);
+    const flag=mesh(pennant,new T.ConeGeometry(.083,.32,3),red,0,0,0);
+    flag.rotation.z=-Math.PI/2;
+    const arc=(r:Round,t:number)=>{
+      const p=flightPoint(.5+r.impactX/.66,.5-(r.y+.84)/.66,t*.74);
+      p.x-=r.drift*t*(1-t);
+      if(r.bank){
+        // The ball strikes the felt, then rebounds on a lower ballistic arc.
+        const a=t<.42?t/.42:(t-.42)/.58;
+        p.y=t<.42?lerp(1.22,.817,a)+.55*a*(1-a):lerp(.817,1.055,a)+1.55*a*(1-a);
       }
-      const aim=.5+x/.66, power=.5-(z+.84)/.66;
-      const p=flightPoint(aim,power,Math.min(.74,t));
+      return p;
+    };
+    return r=>{
+      const active=r.phase==='aim'||r.phase==='ready';
+      const t=r.phase==='flight'?r.elapsed:active?0:1.16;
+      const wind=r.wind||.01;
+      flag.position.x=.16*Math.sign(wind);flag.rotation.z=wind>0?-Math.PI/2:Math.PI/2;
+      pennant.rotation.y=this.reduced?0:Math.sin(r.clock*6)*.25;
+      pennant.rotation.z=r.wind===0?-1.39:0;
+      for(const entry of balls){
+        const index=r.cups.indexOf(entry.i),selected=index===r.stage;
+        const sunk=index>=0&&(index<r.stage&&r.scores[index]>=58||selected&&r.hit&&t>.74);
+        entry.halo.visible=selected&&!sunk;
+        const wall=entry.m.children[0] as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
+        wall.material.color.setHex(sunk?teal:selected?gold:red);
+        entry.m.position.y=.9125;
+        if(sunk&&selected)entry.m.position.y+=.05*Math.sin(Math.PI*clamp((t-.74)*4));
+      }
+      const p=arc(r,clamp(t/.74));
       if(t>.74){
         const u=t-.74;
-        if(r.hit) p.y=Math.max(.82,p.y-4*u);
+        if(r.hit)p.y=Math.max(.992,p.y-4*u);
         else {
-          const bounce=Math.max(0,u-.056);
-          p.y=Math.max(.818,1.055-4.1*u,.818+1.57*bounce-4.905*bounce*bounce);
-          p.x+=Math.sign(x-r.cup.x||.01)*u*.36;p.z+=u*.8;
+          const bounceTime=Math.max(0,u-.056);
+          p.y=Math.max(.818,1.055-4.1*u,.818+1.57*bounceTime-4.905*bounceTime*bounceTime);
+          p.x+=Math.sign(r.impactX-r.cup.x||.01)*u*.36;p.z+=u*.8;
         }
       }
       ball.position.set(p.x,p.y,p.z);
       shadow.position.set(p.x,.78,p.z);shadow.visible=!r.hit||t<.74;
-      cross.visible=active;cross.position.set(x,1.075,z);
-      trail.visible=active;
-      if(active){
-        for(let i=0;i<17;i++){
-          const dot=flightPoint(aim,power,(i+1)*.74/18);
-          trail.setMatrixAt(i,m.makeTranslation(dot.x,dot.y,dot.z));
-        }
-        trail.instanceMatrix.needsUpdate=true;
-      }
-      if(r.hit&&t>=.74)this.burst(x,1.04,z,(t-.74)*1.7);
+      cross.visible=active;cross.position.set(r.impactX,1.077,r.y);
+      cross.material.color.setHex(r.aligned?teal:cream);
+      cross.material.emissive.setHex(r.aligned?teal:cream);
+      bounce.visible=active&&r.bank;
+      const touch=arc(r,.42);bounce.position.set(touch.x,.782,touch.z);
+      trail(active,r.aligned,u=>arc(r,u));
+      if(r.hit&&t>=.74)this.burst(r.impactX,1.04,r.y,(t-.74)*1.7);
+      fans.forEach((f,i)=>{f.rotation.y=i?-.56:.56;pose(f,r.clock,0,r.hit?2.54:.16,r.hit?2.36:.44);});
     };
   }
 
   private flipCup(g:T.Group):Paint{
-    this.frame(new T.Vector3(.26,1.83,3.56),new T.Vector3(0,1.06,0),41,2.7);
-    table(g,2.5,1.24,.79);
+    this.frame(new T.Vector3(0,2.36,3.56),new T.Vector3(0,1.02,0),38,2.57);
+    table(g,2.5,1.4,.79);
     const models=[0,1,2].map((i)=>{
       const x=(i-1)*.62;
-      const m=cup(g,palette[i]);
-      const mark=ring(g,cream,.225,.009,x,.798,-.186);
+      const m=cup(g,palette[i]),target=flipRings[i];
+      const mark=ring(g,cream,.207,.012,target.x,.799,target.z);
+      ring(g,cream,.153,.003,target.x,.798,target.z);
       const shadow=shade(g,.15,x,.803,.495);
       for(const sign of [-1,1]){
         const stripe=box(g,cream,.012,.003,.198,x+sign*.254,.792,.28);
@@ -156,34 +212,45 @@ export class Arena {
       }
       return {m,x,mark,shadow};
     });
-    const marker=glow(ring(g,gold,.191,.012,0,.802,.531));
+    const marker=glow(ring(g,gold,.191,.012,0,.802,.54));
+    const landing=glow(ring(g,cream,.114,.009,0,.808,0));
+    const trail=trajectory(g);
     const spectators=[character(g,'andre',-1.42,-1.48),character(g,'rene',1.42,-1.48)];
     return r=>{
+      const active=r.phase==='flip'||r.phase==='ready';
+      const height=.39+.46*(.54-r.y);
       for(const [i,{m,x,mark,shadow}] of models.entries()){
-        const now=i===r.stage, finished=i<r.stage || now && ['feedback','done'].includes(r.phase);
+        const now=i===r.stage, finished=i<r.stage||now&&['feedback','done'].includes(r.phase);
         const t=finished?1:now&&r.phase==='flight'?clamp(r.elapsed/.82):0;
         const success=now?r.hit:r.scores[i]>=58;
         const arc=4*t*(1-t);
-        const angle=success?Math.PI*3:Math.PI*(now&&r.value<r.flipGoal?2.5:3.5);
-        const travel=now?r.value-r.flipGoal:0;
-        const z=lerp(.54,-.185-travel*.36,t);
-        m.rotation.x=-angle*t+(now&&r.held?r.value*.29:0);
+        const end=r.landings[i];
+        const angle=end?.angle??0;
+        const spin=lerp(angle,success?Math.PI*3:Math.PI*(angle<Math.PI*3?2.5:3.5),T.MathUtils.smoothstep(t,.86,1));
+        const z=lerp(.54,end?.z??.54,t);
+        m.rotation.x=-spin*t+(now&&active&&r.touched?(.54-r.y)*.24:0);
+        m.rotation.z=Math.sin(Math.PI*t)*((end?.x??x)-x);
         const settle=success&&t===1&&now&&r.phase==='flight'?.047*Math.abs(Math.sin((r.elapsed-.82)*18))*(1-clamp((r.elapsed-.82)/.33)):0;
-        m.position.set(x,.946+arc*(.73+travel*.35)+settle,z);
+        m.position.set(lerp(x,end?.x??x,t),.94+arc*height+settle,z);
         mark.material.color.setHex(finished?(success?teal:red):now?gold:cream);
         mark.material.emissive.setHex(now?0x9b6222:0);
-        shadow.position.z=z;shadow.scale.setScalar(1-.55*arc);
-        if(now&&success&&r.phase==='flight')this.burst(x,1,z,(r.elapsed-.82)*2);
+        shadow.position.set(m.position.x,.803,z);shadow.scale.setScalar(1-.55*arc);
+        if(now&&success&&r.phase==='flight')this.burst(m.position.x,1,z,(r.elapsed-.82)*2);
       }
-      marker.position.x=(r.stage-1)*.62;
-      marker.visible=r.phase==='charge'||r.phase==='ready';
-      marker.scale.setScalar(1+r.value*.15);
-      spectators.forEach((npc,i)=>pose(npc,r.clock,0,r.hit?2.3:.36,r.hit?2.4:.24+i*.15));
+      marker.position.x=r.flipStart;
+      marker.visible=active;
+      marker.scale.setScalar(this.reduced?1:1+.07*Math.sin(r.clock*4));
+      landing.visible=active&&r.touched;
+      landing.position.set(r.x,.81,r.y);
+      landing.material.color.setHex(r.aligned?teal:cream);
+      landing.material.emissive.setHex(r.aligned?teal:cream);
+      trail(landing.visible,r.aligned,u=>({x:lerp(r.flipStart,r.x,u),y:.94+4*u*(1-u)*height,z:lerp(.54,r.y,u)}));
+      spectators.forEach((npc,i)=>{npc.rotation.y=i?-.42:.42;pose(npc,r.clock,0,r.hit?2.3:.36,r.hit?2.4:.24+i*.15);});
     };
   }
 
   private flunkyball(g:T.Group):Paint{
-    this.frame(new T.Vector3(0,1.72,5.86),new T.Vector3(0,.68,-.3),38,4.87);
+    this.frame(new T.Vector3(0,1.94,5.86),new T.Vector3(0,.66,-.3),38,4.27);
     const bottle=new T.Group();g.add(bottle);
     bottle.position.z=-1.24;
     cylinder(bottle,0x276047,.132,.52,0,.26,0);
@@ -192,7 +259,7 @@ export class Arena {
     cylinder(bottle,gold,.064,.043,0,.848,0);
     cylinder(bottle,cream,.136,.21,0,.29,0);
     cylinder(bottle,red,.138,.059,0,.294,0);
-    ring(g,cream,.422,.024,0,.015,-1.24);
+    const base=ring(g,cream,.422,.024,0,.015,-1.24);
     for(const side of [-1,1]){
       box(g,cream,.046,.015,4.87,side*1.63,.011,.43);
       for(const end of [-1.94,2.8]){
@@ -206,27 +273,101 @@ export class Arena {
     const shadow=shade(g,.12,0,.015,0);
     const aim=glow(ring(g,gold,.184,.023,0,.4,-1.09));
     aim.rotation.x=0;
+    const trail=trajectory(g);
+    const path=new T.Group();g.add(path);
+    const gates=gateDistance.map((distance,i)=>{
+      const group=new T.Group();path.add(group);
+      group.position.z=-1.91+distance*4.37;
+      const gate=glow(box(group,gold,.94,.03,.19,0,.025,0),.35);
+      const blockers=[-1,1].map(s=>{
+        const ice=new T.Group();group.add(ice);
+        box(ice,i===1?0x027e92:0xcf4834,.69,.32,.41,0,.18,0);
+        box(ice,cream,.726,.078,.445,0,.362,0);
+        box(ice,navy,.228,.045,.02,0,.29,.218);
+        for(const x of [-.21,.21])box(ice,cream,.036,.105,.025,x,.283,.218);
+        return ice;
+      });
+      for(const x of [-.38,.38]){
+        const stripe=box(gate,navy,.03,.008,.127,x,.017,0);
+        stripe.rotation.y=x<0?.35:-.35;
+      }
+      const shards=Array.from({length:7},()=>box(group,0xb7ecf6,.072,.077,.068,0,0,0));
+      return {gate,blockers,shards};
+    });
+    for(let i=0;i<14;i++){
+      for(let j=0;j<2;j++)box(path,(i+j)%2?navy:cream,.23,.015,.11,(i-6.5)*.23,.019,2.51+j*.11);
+    }
+    const cursor=glow(ring(path,teal,.29,.032,0,.04,0));
+    const sand=new T.InstancedMesh(new T.IcosahedronGeometry(.04,0),new T.MeshStandardMaterial({color:0xffe6a8}),18);
+    const m=new T.Object3D();sand.frustumCulled=false;path.add(sand);
     return r=>{
       const launch=r.phase==='flight',targeting=r.phase==='ready'||r.phase==='aim';
+      const race=!launch&&!targeting&&r.hit;
+      path.visible=race;
+      bottle.visible=base.visible=!race;
+      bottle.position.x=base.position.x=r.bottle;
       const t=targeting?0:launch?clamp(r.elapsed/.68):1;
-      const dx=targeting?(r.aim-.5)*2.65:r.direction;
-      aim.visible=targeting;aim.position.x=dx;
+      aim.visible=targeting;aim.position.set(r.x,r.y,-1.085);
+      aim.material.emissive.setHex(r.aligned?teal:gold);aim.material.color.setHex(r.aligned?teal:gold);
       const roll=launch?Math.max(0,r.elapsed-.68):0;
-      const z=lerp(2.16,-1.085,t)-roll*2;
+      const arc=(u:number)=>({x:r.x*u,y:lerp(.66,r.y,u)+2.27*u*(1-u),z:lerp(2.16,-1.085,u)});
+      trail(targeting,r.aligned,arc);
+      const p=arc(t);
       ball.visible=launch||targeting;
-      ball.position.set(dx*t,.66-.35*t+2.27*t*(1-t)-Math.min(.17,roll*2),z);
+      ball.position.set(p.x,Math.max(.135,p.y-4*roll*roll),p.z-roll*2);
       ball.rotation.x=-t*8;
-      shadow.visible=ball.visible;shadow.position.set(ball.position.x,.014,z);
+      shadow.visible=ball.visible;shadow.position.set(ball.position.x,.014,ball.position.z);
       bottle.rotation.x=r.hit?-Math.PI*.49*(launch?clamp((r.elapsed-.68)*4):1):0;
       bottle.position.y=.129*Math.abs(Math.sin(bottle.rotation.x));
-      if(r.hit&&launch)this.burst(0,.13,-1.24,(r.elapsed-.68)*1.85);
-      const progress=runner.userData.steps??0;
-      const dt=Math.max(0,r.clock-(runner.userData.clock??0));
-      runner.userData.clock=r.clock;
-      runner.userData.steps=r.steps===0?0:T.MathUtils.damp(progress,r.steps,15,dt);
-      runner.position.z=-1.91+runner.userData.steps*.43;
-      runner.position.x=.98;
-      pose(runner,r.clock,r.phase==='sprint'?1:0,r.phase==='stop'?2.4:0,r.phase==='stop'?2.5:0);
+      if(r.hit&&launch)this.burst(r.bottle,.13,-1.24,(r.elapsed-.68)*1.85);
+      const progress=r.phase==='sprint'?clamp(r.elapsed/6):r.phase==='done'&&race?1:0;
+      const c=this.camera;
+      if(race){
+        c.position.set(0,5.8,5.91);
+        c.lookAt(0,0,.76);
+      }else{
+        c.position.copy(this.eye);c.lookAt(this.focal);
+      }
+      runner.position.z=-1.91+progress*4.37;
+      runner.position.x=race?r.runner:r.bottle>0?-1.03:1.03;
+      runner.rotation.y=race?clamp(r.lane-r.runner+.5)-.5:0;
+      pose(runner,r.clock,r.phase==='sprint'?1:0,progress===1?2.45:.08,progress===1?2.5:.12);
+      if(!race)return;
+      cursor.position.set(r.lane,.055,runner.position.z+.25);
+      cursor.visible=progress<1;
+      runner.userData.body.rotation.z=0;
+      gates.forEach(({gate,blockers,shards},i)=>{
+        gate.position.x=r.gates[i];
+        const color=r.passed[i]===undefined?gold:r.passed[i]?teal:red;
+        gate.material.color.setHex(color);gate.material.emissive.setHex(color);
+        const lanes=[-.95,0,.95].filter(x=>x!==r.gates[i]);
+        const miss=r.passed[i]===false;
+        const closest=Math.abs(r.crossings[i]-lanes[0])<Math.abs(r.crossings[i]-lanes[1])?0:1;
+        const elapsed=Math.max(0,(progress-gateDistance[i])*6);
+        const t=clamp(elapsed/.55);
+        blockers.forEach((b,j)=>{
+          const kick=miss&&j===closest?1-(1-t)**3:0;
+          b.position.set(lanes[j]+(j===0?-1:1)*.34*kick,.15*kick,.45*kick);
+          b.rotation.set(kick*1.72,kick*.48,0);
+        });
+        if(miss&&t<1)runner.userData.body.rotation.z=Math.sin(t*Math.PI)*.34;
+        shards.forEach((shard,j)=>{
+          shard.visible=miss&&t<1&&!this.reduced;
+          if(!shard.visible)return;
+          shard.position.set(lanes[closest]+Math.cos(j*2.39)*t*.67,.35+3.6*t*(1-t),.14+t*.49*Math.sin(j));
+          shard.rotation.set(t*9,j,5*t);
+          shard.scale.setScalar(1-t);
+        });
+      });
+      sand.visible=!this.reduced&&r.phase==='sprint';
+      if(sand.visible){
+        for(let i=0;i<18;i++){
+          const a=(r.elapsed*2+i/18)%1;
+          m.position.set(r.runner+Math.sin(i*37)*(.13+.16*a),.03+.49*a*(1-a),runner.position.z-.53*a);
+          m.scale.setScalar(1-a);m.updateMatrix();sand.setMatrixAt(i,m.matrix);
+        }
+        sand.instanceMatrix.needsUpdate=true;
+      }
     };
   }
 
@@ -236,7 +377,7 @@ export class Arena {
   }
 
   private maslHole(g:T.Group):Paint{
-    this.frame(new T.Vector3(0,1.50,2.62),new T.Vector3(0,1.41,0),38,1.51);
+    this.frame(new T.Vector3(0,1.50,2.62),new T.Vector3(0,1.41,0),38,1.87);
     return maslScene(g,this.reduced);
   }
 
@@ -244,12 +385,28 @@ export class Arena {
     this.frame(new T.Vector3(0,1.31,4.33),new T.Vector3(0,1.05,0),39,3.04);
     const ronny=character(g,'ronny',0,-.17);
     ronny.scale.setScalar(.87);
-    const others=[character(g,'manni',-1.45,-1.71),character(g,'susi',1.45,-1.71)];
-    const bulbs=palette.map((color,i)=>{
-      const x=(i-1)*.65;
-      cylinder(g,navy,.23,.47,x,.235,.39);
-      cylinder(g,cream,.233,.047,x,.478,.39);
-      return glow(cylinder(g,color,.204,.137,x,.567,.39));
+    const others=[character(g,'manni',-.97,-1.71),character(g,'susi',.97,-1.71)];
+    const lights=[-1,1].map(side=>{
+      const color=side===-1?0x40eadc:0xff704a;
+      const base=new T.Group();g.add(base);
+      base.position.set(1.14*side,0,.03);
+      cylinder(base,navy,.135,.21,0,.11,0);
+      cylinder(base,navy,.041,1.66,0,.84,0);
+      return Array.from({length:10},(_,i)=>glow(box(base,color,.165,.099,.085,0,.31+.131*i,0),.18));
+    });
+    const rim=new T.PointLight(0xff3d24,1.8,3);
+    rim.position.set(0,1.26,-.79);g.add(rim);
+    const lectern=new T.Group();g.add(lectern);
+    cylinder(lectern,navy,.165,.07,0,.064,.39);
+    cylinder(lectern,0xa56f41,.024,1.05,0,.54,.39);
+    const mic=mesh(lectern,new T.CapsuleGeometry(.048,.15,4,10),navy,0,1.119,.35);
+    mic.rotation.x=1.3;
+    mesh(lectern,new T.SphereGeometry(.073,12,8),0x6a7981,0,1.154,.248);
+    ring(lectern,gold,.06,.008,0,1.132,.307).rotation.x=.26;
+    lectern.position.x=-.19;
+    const lamps=Array.from({length:24},(_,i)=>{
+      const a=i/24*Math.PI*2;
+      return glow(cylinder(g,i%2?gold:cream,.037,.04,Math.cos(a)*1.24,.052,Math.sin(a)*1.24-.11));
     });
     const spot=new T.PointLight(cream,1,4);
     spot.position.set(0,1.14,1.1);g.add(spot);
@@ -257,17 +414,28 @@ export class Arena {
     ring(g,gold,1.245,.02,0,.042,-.11);
     carpet.receiveShadow=true;
     return r=>{
-      const i=r.phase==='answer'?(r.answers.at(-1)??-1):r.speaking;
-      const win=r.phase==='feedback'&&r.hit;
-      bulbs.forEach((b,j)=>{
-        b.position.y=.567-(j===i?.075:0);
-        b.material.emissiveIntensity=j===i?1.3:.07;
+      const response=r.phase==='feedback'||r.phase==='done';
+      const win=response&&(r.phase==='done'?r.score>=58:r.hit);
+      const time=this.reduced?0:r.clock;
+      const mood=r.duel.enemy/100;
+      lamps.forEach((lamp,i)=>lamp.material.emissiveIntensity=.33+.52*(1+Math.cos(i*.785-time*4)));
+      lights.forEach((row,i)=>row.forEach((lamp,j)=>{
+        const on=j*10<(i?r.duel.enemy:r.duel.player);
+        lamp.material.emissiveIntensity=on?1.45:.016;
+        lamp.material.color.setHex(on?i?red:teal:i?0x713b38:0x2e6866);
+      }));
+      spot.color.setHex(response?win?0x49ffdd:0xff7752:cream);
+      rim.intensity=1+mood*2;
+      const wave=Math.sin(time*4+r.duel.topic);
+      ronny.rotation.y=.23*Math.sin(time*1.6);
+      ronny.userData.body.rotation.z=win?wave*.09:.025*wave;
+      ronny.position.y=win?.085*Math.abs(wave):0;
+      pose(ronny,time,0,win?2.45:.78+.63*wave,win?2.37:1.04-.67*wave);
+      others.forEach((o,j)=>{
+        o.rotation.y=j?-.66:.66;
+        pose(o,time,0,win?2.47:.29,win?2.21:.14);
       });
-      spot.color.setHex(i===-1?cream:palette[i]);
-      ronny.rotation.y=i===-1?0:(i-1)*.38;
-      pose(ronny,r.clock,0,i===0||i===1?2.14:.16,i===1||i===2?2.14:.16);
-      others.forEach(o=>pose(o,r.clock,0,win?2.47:.29,win?2.21:.14));
-      if(win)this.burst(0,.83,.5,r.elapsed);
+      if(win&&r.phase==='feedback')this.burst(0,.83,.5,r.elapsed);
     };
   }
 
