@@ -39,14 +39,10 @@ describe('campaign sprint 7-18 enhancements', () => {
     expect(motions).toContain('team-cheer');
   });
 
-  it('loads world patches before the campaign and presentation patches afterwards', () => {
+  it('routes old campaign bookmarks to the 3D game and preserves query parameters', () => {
     const html = readFileSync(resolve(root, 'lpc-main/index.html'), 'utf8');
-    const world = html.indexOf('worldSceneEnhancements.ts');
-    const app = html.indexOf('app.ts');
-    const presentation = html.indexOf('campaignEnhancements.ts');
-    expect(world).toBeGreaterThan(0);
-    expect(world).toBeLessThan(app);
-    expect(presentation).toBeGreaterThan(app);
+    expect(html).toContain("location.replace('../third-person/' + location.search + location.hash)");
+    expect(html).not.toContain('app.ts');
   });
 
   it('contains invisible controls, battle staging and reduced-motion fallbacks', () => {

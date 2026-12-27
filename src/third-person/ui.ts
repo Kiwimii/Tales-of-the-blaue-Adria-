@@ -4,13 +4,16 @@ import {
   AERIAL_SITE_POLYGONS,
   AERIAL_WATER_POLYGONS,
   NPC_PLACEMENTS,
+  AERIAL_FENCE_SEGMENTS,
   type PlanPoint,
 } from '../game/aerialCampgroundPlan';
+import { throwResult } from './pong';
 import { ITEMS } from '../game/content';
 import type { GameSnapshot } from '../game/types';
-import type { ThirdPersonInteraction } from './content';
+import type { Point2 } from './collision';
 import type { QuestObjective, ThirdPersonProgress } from './progression';
-import { planToWorld, worldToPlan } from './worldModel';
+import { THIRD_PERSON_INTERACTIONS, type ThirdPersonInteraction } from './content';
+import { CAMP_OBJECTS, FIRE_CIRCLE, worldToPlan } from './worldModel';
 
 export interface DialogueChoice {
   label: string;
@@ -21,6 +24,8 @@ export interface DialogueChoice {
 
 export interface UiEvents {
   action: () => void;
+  cycle: () => void;
+  face: () => void;
   menu: () => void;
   start: () => void;
   reset: () => void;
@@ -41,6 +46,8 @@ export class ThirdPersonUi {
   private readonly objectiveTitle: HTMLElement;
   private readonly objectiveText: HTMLElement;
   private readonly objectiveDistance: HTMLElement;
+  private readonly bearing: HTMLElement;
+  private readonly terrain = document.createElement('canvas');
   private readonly clock: HTMLElement;
   private readonly condition: HTMLElement;
   private readonly interactionPrompt: HTMLElement;
@@ -68,6 +75,17 @@ export class ThirdPersonUi {
   private toastTimer = 0;
   private activityFrame = 0;
   private activityValue = 0;
+  private pongAim: number | null = null;
+  private launchTime = 0;
+
+  get throwView() {
+    if (this.activity.hidden || this.activity.dataset.game !== 'beerPong') return null;
+    return {
+      aim: this.pongAim ?? this.activityValue,
+      strength: this.pongAim === null ? .5 : this.activityValue,
+      time: this.launchTime ? (performance.now() - this.launchTime) / 1000 : -1,
+    };
+  }
   private activityDirection = 1;
   private activityRunning = false;
   private activityFinished: ((score: number) => void) | null = null;
@@ -85,6 +103,7 @@ export class ThirdPersonUi {
     this.objectiveTitle = required(root, '#objective-title', HTMLElement);
     this.objectiveText = required(root, '#objective-text', HTMLElement);
     this.objectiveDistance = required(root, '#objective-distance', HTMLElement);
+    this.bearing = required(root, '#bearing', HTMLElement);
     this.clock = required(root, '#hud-clock', HTMLElement);
     this.condition = required(root, '#hud-condition', HTMLElement);
     this.interactionPrompt = required(root, '#interaction-prompt', HTMLElement);
@@ -121,12 +140,22 @@ export class ThirdPersonUi {
     required(root, '#menu-resume', HTMLButtonElement).addEventListener('click', () => this.hideMenu());
     required(root, '#menu-reset', HTMLButtonElement).addEventListener('click', events.reset);
     required(root, '#dialog-close', HTMLButtonElement).addEventListener('click', () => this.hideDialog());
-    required(root, '#activity-close', HTMLButtonElement).addEventListener('click', () => this.finishActivity(false));
+    required(root, '#activity-close', HTMLButtonElement).addEventListener('click', () => this.finishActivity());
     this.activityButton.addEventListener('click', () => {
-      if (this.activityButton.dataset.mode === 'close') this.finishActivity(true, Number(this.activityButton.dataset.score ?? 0));
+      if (this.activityButton.dataset.mode === 'close') this.finishActivity();
       else this.stopActivity();
     });
-    this.minimap.addEventListener('click', () => this.minimap.closest('.minimap-card')?.classList.toggle('expanded'));
+    this.minimap.addEventListener('click', () => this.toggleMap());
+    required(root, '#cycle-action', HTMLButtonElement).addEventListener('click', events.cycle);
+    required(root, '#face-objective', HTMLButtonElement).addEventListener('click', events.face);
+    const quality = required(root, '#quality', HTMLSelectElement);
+    quality.value = new URLSearchParams(location.search).get('quality') || 'auto';
+    quality.addEventListener('change', () => {
+      const url = new URL(location.href);
+      if (quality.value === 'auto') url.searchParams.delete('quality');
+      else url.searchParams.set('quality', quality.value);
+      location.replace(url.href);
+    });
     this.renderInventory();
   }
 
@@ -134,20 +163,26 @@ export class ThirdPersonUi {
     return !this.dialog.hidden || !this.activity.hidden || !this.menu.hidden || !this.startOverlay.hidden;
   }
 
+  toggleMap(): void {
+    this.minimap.closest('.minimap-card')?.classList.toggle('expanded');
+  }
+
   handleEscape(): boolean {
-    if (!this.menu.hidden) { this.hideMenu(); return true; }
     if (!this.dialog.hidden) { this.hideDialog(); return true; }
-    if (!this.activity.hidden) { this.finishActivity(false); return true; }
+    if (!this.menu.hidden) { this.hideMenu(); return true; }
+    if (!this.activity.hidden) { this.finishActivity(); return true; }
     return false;
   }
 
   showStart(hasSave: boolean): void {
     this.startCopy.textContent = hasSave
-      ? 'Dein separater 3D-Spielstand wurde gefunden. Der bestehende 2D-Spielstand bleibt unverändert.'
-      : 'Ein eigenständiger 3D-Spielstand beginnt auf dem Parkplatz. Der bestehende 2D-Build bleibt unverändert.';
-    required(this.startOverlay, '#start-3d', HTMLButtonElement).textContent = hasSave ? '3D-Spiel fortsetzen' : '3D-Wochenende starten';
+      ? 'Dein Zeltplatz wartet. Mach dort weiter, wo du aufgehört hast.'
+      : 'Fünf Freunde, eine Reservierung und eine Schranke, die erst einmal zu bleibt.';
+    required(this.startOverlay, '#start-3d', HTMLButtonElement).textContent = hasSave ? 'Weiterspielen' : 'Wochenende starten';
+    required(this.startOverlay, '#start-reset', HTMLButtonElement).hidden = !hasSave;
     this.startOverlay.hidden = false;
     this.events.modalChange(true);
+    required(this.startOverlay, '#start-3d', HTMLButtonElement).focus({preventScroll:true});
   }
 
   hideStart(): void {
@@ -156,22 +191,27 @@ export class ThirdPersonUi {
     this.canvas.focus();
   }
 
-  updateHud(snapshot: GameSnapshot, progress: ThirdPersonProgress, objective: QuestObjective, distance: number | null): void {
+  updateHud(snapshot: GameSnapshot, progress: ThirdPersonProgress, objective: QuestObjective): void {
+    const mapKey = progress.metFriends.join(',');
+    if (this.terrain.dataset.friends !== mapKey) {
+      this.drawTerrain(progress);
+      this.terrain.dataset.friends = mapKey;
+    }
     this.objectiveKicker.textContent = objective.kicker;
     this.objectiveTitle.textContent = objective.title;
     this.objectiveText.textContent = objective.text;
-    this.objectiveDistance.textContent = distance === null ? 'Freies Erkunden' : `${Math.max(1, Math.round(distance * 2.2))} m`;
     this.clock.textContent = `TAG ${snapshot.day} · ${snapshot.clockLabel}`;
     this.condition.textContent = snapshot.conditionLabel.toUpperCase();
     setMeter(this.meters.energy, snapshot.needs.energy, `${Math.round(snapshot.needs.energy)} %`);
     setMeter(this.meters.thirst, snapshot.needs.thirst, `${Math.round(snapshot.needs.thirst)} %`, true);
     setMeter(this.meters.bladder, snapshot.needs.bladder, `${Math.round(snapshot.needs.bladder)} %`, true);
-    setMeter(this.meters.alcohol, snapshot.needs.alcohol, `${Math.round(snapshot.needs.alcohol)} %`);
+    setMeter(this.meters.alcohol, snapshot.needs.alcohol, `${Math.round(snapshot.needs.alcohol)} %`, true);
     this.renderInventoryCounts(snapshot.inventory);
     document.documentElement.dataset.gateOpen = progress.questIndex >= 3 ? 'true' : 'false';
   }
 
-  setInteraction(interaction: ThirdPersonInteraction | { id: string; label: string } | null): void {
+  setInteraction(interaction: ThirdPersonInteraction | { id: string; label: string } | null, count = 0): void {
+    required(document, '#cycle-action', HTMLButtonElement).hidden = count < 2;
     const visible = Boolean(interaction);
     this.interactionPrompt.hidden = !visible;
     this.actionButton.disabled = !visible;
@@ -218,7 +258,9 @@ export class ThirdPersonUi {
   hideDialog(): void {
     this.dialog.hidden = true;
     this.events.modalChange(this.isModalOpen);
-    this.canvas.focus();
+    if (!this.menu.hidden) required(this.menu,'#menu-resume',HTMLButtonElement).focus();
+    else if (!this.startOverlay.hidden) required(this.startOverlay,'#start-3d',HTMLButtonElement).focus();
+    else this.canvas.focus();
   }
 
   showMenu(): void {
@@ -234,6 +276,9 @@ export class ThirdPersonUi {
   }
 
   showActivity(id: string, label: string, best: number, onFinished: (score: number) => void): void {
+    this.activity.dataset.game = id;
+    this.launchTime = 0;
+    this.pongAim = null;
     const copy = activityCopy(id);
     this.activityTitle.textContent = label;
     this.activityText.textContent = copy;
@@ -247,14 +292,45 @@ export class ThirdPersonUi {
     this.activityDirection = 1;
     this.activityRunning = false;
     this.activityFinished = onFinished;
-    this.activityNeedle.style.transform = 'translateX(0%)';
+    this.activityNeedle.style.left = '0%';
     this.activity.hidden = false;
     this.events.modalChange(true);
     window.setTimeout(() => this.activityButton.focus(), 0);
   }
 
-  updateMinimap(player: { x: number; z: number }, yaw: number, target: { x: number; z: number } | null): void {
+  updateMinimap(player: { x: number; z: number }, yaw: number, target: Point2 | null, route: Point2[], reachable: boolean): void {
+    const next = route[0] ?? target;
+    const dx = next ? next.x - player.x : 0;
+    const dz = next ? next.z - player.z : 0;
+    let distance = Math.hypot(dx,dz);
+    for(let i=1;i<route.length;i++) distance+=Math.hypot(route[i].x-route[i-1].x,route[i].z-route[i-1].z);
+    const arrow = this.bearing;
+    arrow.style.transform = 'rotate(' + (Math.atan2(dx,-dz) + yaw) + 'rad)';
+    arrow.hidden = !target || reachable;
+    this.objectiveDistance.textContent = !target ? 'Freie Tour' : reachable ? 'Am Ziel' : distance.toFixed(1).replace('.', ',') + ' m';
     const context = this.minimapContext;
+    const map = (point: PlanPoint) => ({ x: point.x / 2600 * this.minimap.width, y: point.y / 1800 * this.minimap.height });
+    context.drawImage(this.terrain,0,0);
+    context.lineWidth = 1.25;
+    if (document.documentElement.dataset.gateOpen === 'true') {
+      for (const point of THIRD_PERSON_INTERACTIONS) {
+        if (point.kind !== 'minigame') continue;
+        const pos = map(point);
+        context.fillStyle='#73eed4';
+        context.strokeStyle='#104340';
+        context.beginPath();
+        context.arc(pos.x,pos.y,3.8,0,Math.PI*2);
+        context.fill();
+        context.stroke();
+      }
+    }
+    this.drawRoute(context, map, player, yaw, target, route);
+  }
+
+  private drawTerrain(progress:ThirdPersonProgress): void {
+    this.terrain.width = this.minimap.width;
+    this.terrain.height = this.minimap.height;
+    const context = this.terrain.getContext('2d')!;
     const width = this.minimap.width;
     const height = this.minimap.height;
     context.clearRect(0, 0, width, height);
@@ -296,16 +372,45 @@ export class ThirdPersonUi {
       context.stroke();
     }
 
-    context.fillStyle = 'rgba(255,255,255,.48)';
-    for (const npc of Object.values(NPC_PLACEMENTS)) {
-      const point = map(npc);
+    for (const [id,o] of Object.entries(CAMP_OBJECTS)) {
+      if (!o.width || !o.height || o.width < 70 || o.height < 50) continue;
+      const pos = map(o);
+      context.fillStyle = id.includes('tree') ? '#2c5438' : id.includes('tent') ? '#d99562' : '#613e2f';
+      context.fillRect(pos.x,pos.y,o.width/2600*width,o.height/1800*height);
+    }
+    for (const fence of AERIAL_FENCE_SEGMENTS) {
+      const pos = map(fence);
+      context.fillStyle = '#3e362b';
+      context.fillRect(pos.x,pos.y,3,fence.height/1800*height);
+    }
+    context.fillStyle = 'rgba(255,255,255,.72)';
+    const met = new Set<string>(progress.metFriends);
+    for (const [id,npc] of Object.entries(NPC_PLACEMENTS)) {
+      const point = map(met.has(id) ? FIRE_CIRCLE[id] ?? npc : npc);
       context.beginPath();
       context.arc(point.x, point.y, 1.6, 0, Math.PI * 2);
       context.fill();
     }
 
+  }
+
+  private drawRoute(context:CanvasRenderingContext2D, map:(p:PlanPoint) => PlanPoint, player:{x:number; z:number}, yaw:number, target:Point2|null, route:Point2[]): void {
+    const origin = map(worldToPlan(player));
     if (target) {
       const point = map(worldToPlan(target));
+      context.save();
+      context.setLineDash([3,4]);
+      context.strokeStyle = '#fff2b1';
+      context.lineWidth = 1.6;
+      context.beginPath();
+      context.moveTo(origin.x,origin.y);
+      for (const step of route) {
+        const pos=map(worldToPlan(step));
+        context.lineTo(pos.x,pos.y);
+      }
+      context.lineTo(point.x,point.y);
+      context.stroke();
+      context.restore();
       context.strokeStyle = '#ffdc73';
       context.lineWidth = 2.5;
       context.beginPath();
@@ -313,23 +418,31 @@ export class ThirdPersonUi {
       context.stroke();
     }
 
-    const playerPoint = map(worldToPlan(player));
+    const playerPoint = origin;
     context.save();
     context.translate(playerPoint.x, playerPoint.y);
     context.rotate(-yaw);
+    context.strokeStyle = '#10201d';
+    context.lineWidth = 3;
     context.fillStyle = '#fff4c2';
     context.beginPath();
     context.moveTo(0, -6);
     context.lineTo(4.3, 4.5);
     context.lineTo(-4.3, 4.5);
     context.closePath();
+    context.stroke();
     context.fill();
     context.restore();
   }
 
   showWebGlFailure(message: string): void {
     this.showDialogue('TECHNISCHER HINWEIS', '3D konnte nicht gestartet werden', message, [
-      { label: 'Zum 2D-Hauptspiel', tone: 'primary', action: () => { window.location.href = '../lpc-main/'; } },
+      { label: 'Mit reduzierter Grafik neu laden', tone: 'primary', action: () => {
+        const url = new URL(location.href);
+        url.searchParams.set('quality', 'low');
+        location.href = url.href;
+        location.reload();
+      } },
     ]);
   }
 
@@ -363,7 +476,7 @@ export class ThirdPersonUi {
     this.activityRunning = true;
     this.activityValue = Math.random() * 0.22;
     this.activityDirection = 1;
-    this.activityButton.textContent = 'JETZT STOPPEN';
+    this.activityButton.textContent = this.throwView ? (this.pongAim === null ? 'RICHTUNG FIXIEREN' : 'WERFEN') : 'JETZT STOPPEN';
     let previous = performance.now();
     const tick = (time: number): void => {
       if (!this.activityRunning) return;
@@ -372,7 +485,7 @@ export class ThirdPersonUi {
       this.activityValue += this.activityDirection * delta * 0.92;
       if (this.activityValue >= 1) { this.activityValue = 1; this.activityDirection = -1; }
       if (this.activityValue <= 0) { this.activityValue = 0; this.activityDirection = 1; }
-      this.activityNeedle.style.transform = `translateX(${this.activityValue * 100}%)`;
+      this.activityNeedle.style.left = this.activityValue * 100 + '%';
       this.activityFrame = requestAnimationFrame(tick);
     };
     this.activityFrame = requestAnimationFrame(tick);
@@ -385,9 +498,36 @@ export class ThirdPersonUi {
     }
     this.activityRunning = false;
     cancelAnimationFrame(this.activityFrame);
+    if (this.throwView && this.pongAim === null) {
+      this.pongAim = this.activityValue;
+      this.activityText.textContent = 'Jetzt die Wurfstärke wählen. Der Ring zeigt den Landepunkt.';
+      this.startActivity();
+      return;
+    }
     const distance = Math.abs(this.activityValue - 0.5);
-    const score = Math.round(Math.max(0, 100 - distance * 205));
+    const score = this.throwView ? throwResult(this.pongAim!, this.activityValue).score : Math.round(Math.max(0, 100 - distance * 205));
+    if (this.throwView) {
+      this.launchTime = performance.now();
+      this.activityButton.dataset.mode = 'flight';
+      this.activityButton.disabled = true;
+      this.activityButton.textContent = 'BALL UNTERWEGS';
+      const landed = () => {
+        if (!this.throwView) return;
+        if (performance.now() - this.launchTime < 1100) {
+          this.activityFrame = requestAnimationFrame(landed);
+          return;
+        }
+        this.activityButton.disabled = false;
+        this.showScore(score);
+        this.activityButton.focus();
+      };
+      this.activityFrame = requestAnimationFrame(landed);
+    } else this.showScore(score);
+  }
+
+  private showScore(score: number): void {
     const success = score >= 58;
+    if (this.throwView) this.activityText.textContent = success ? 'Versenkt! Der Becher wird grün.' : 'Knapp daneben. Ziele mit dem Ring auf die Bechermitte.';
     this.activityResult.textContent = success
       ? `${score} Punkte · ${score >= 86 ? 'Perfektes Timing.' : 'Saubere Runde.'}`
       : `${score} Punkte · Der Campingplatz hat schon Schlimmeres gesehen.`;
@@ -397,7 +537,10 @@ export class ThirdPersonUi {
     this.activityButton.dataset.score = String(score);
   }
 
-  private finishActivity(report: boolean, score = 0): void {
+  private finishActivity(): void {
+    const report = this.activityButton.dataset.mode === 'close' || this.activityButton.dataset.mode === 'flight';
+    const score = this.activityButton.dataset.mode === 'flight'
+      ? throwResult(this.pongAim!, this.activityValue).score : Number(this.activityButton.dataset.score ?? 0);
     cancelAnimationFrame(this.activityFrame);
     this.activityRunning = false;
     this.activityButton.dataset.mode = 'play';
@@ -419,9 +562,9 @@ function shell(): string {
       <div id="mobile-look-zone" class="mobile-look-zone" aria-hidden="true"></div>
 
       <header class="top-hud">
-        <div class="brand-card"><span>TALES OF THE</span><strong>BLAUE ADRIA</strong><small>3D THIRD PERSON · V1</small></div>
+        <div class="brand-card"><span>TALES OF THE</span><strong>BLAUE ADRIA</strong><small>WOCHENENDE AM SEE</small></div>
         <section class="objective-card" aria-labelledby="objective-title">
-          <div><span id="objective-kicker">ANKUNFT</span><b id="objective-distance">—</b></div>
+          <div><span id="objective-kicker">ANKUNFT</span><button type="button" id="face-objective" title="Weg anzeigen und Kamera ausrichten (F)"><i id="bearing">↑</i><b id="objective-distance">—</b></button></div>
           <h1 id="objective-title">Campingplatz wird geladen</h1>
           <p id="objective-text">Die Schranke sammelt noch Argumente.</p>
         </section>
@@ -440,13 +583,14 @@ function shell(): string {
 
       <aside class="minimap-card">
         <canvas id="minimap" width="280" height="194" aria-label="Karte des Campingplatzes"></canvas>
-        <span>KARTE · ANTIPPEN ZUM VERGRÖSSERN</span>
+        <span>M · KARTE &nbsp; ◆ ZIEL &nbsp; <em>● SPIELE</em></span>
       </aside>
 
       <div id="interaction-prompt" class="interaction-prompt" hidden>
         <kbd>E</kbd><div><small>INTERAGIEREN</small><strong id="interaction-label">Aktion</strong></div>
       </div>
-      <div class="desktop-help"><span>WASD</span> Bewegen <span>MAUSZUG</span> Kamera <span>SHIFT</span> Sprinten <span>E</span> Aktion</div>
+      <button id="cycle-action" type="button" hidden>↻ Wechseln <kbd>R</kbd></button>
+      <div class="desktop-help"><span>WASD</span> Bewegen <span>MAUSZUG</span> Kamera <span>SHIFT</span> Sprinten <span>E</span> Aktion <span>F</span> Weg <span>M</span> Karte</div>
 
       <div class="mobile-controls" aria-label="Mobile Spielsteuerung">
         <div id="mobile-joystick" class="mobile-joystick"><i id="mobile-joystick-knob"></i></div>
@@ -459,12 +603,11 @@ function shell(): string {
 
       <section id="start-overlay" class="modal-backdrop start-overlay" role="dialog" aria-modal="true">
         <article class="start-panel">
-          <p class="eyebrow">SEPARATER ZWEITER BUILD</p>
-          <h2>Die Blaue Adria bekommt Tiefe.</h2>
-          <p id="start-copy">Ein eigenständiger 3D-Spielstand beginnt auf dem Parkplatz.</p>
-          <ul><li>Third-Person-Kamera und freie Bewegung</li><li>Kanonische Karte, NPCs, Quests und Kollisionen</li><li>Desktop- und Touch-Steuerung</li></ul>
-          <button id="start-3d" class="primary" type="button">3D-Wochenende starten</button>
-          <div class="start-links"><a href="../lpc-main/">2D-Hauptspiel</a><a href="../">Legacy-Build</a><button id="start-reset" type="button">3D-Spielstand löschen</button></div>
+          <p class="eyebrow">WOCHENENDE AM SEE</p>
+          <h2><span>Tales of the</span>Blaue Adria</h2>
+          <p id="start-copy"></p>
+          <button id="start-3d" class="primary" type="button">Wochenende starten</button>
+          <div class="start-links"><button id="start-reset" type="button" hidden>Von vorn beginnen</button></div>
         </article>
       </section>
 
@@ -481,7 +624,7 @@ function shell(): string {
       <section id="activity-overlay" class="modal-backdrop" role="dialog" aria-modal="true" hidden>
         <article class="activity-panel">
           <button id="activity-close" class="modal-close" type="button" aria-label="Aktivität schließen">×</button>
-          <p class="eyebrow">3D-AKTIVITÄT · TIMINGRUNDE</p>
+          <p class="eyebrow">PLATZRUNDE</p>
           <h2 id="activity-title">Aktivität</h2>
           <p id="activity-text" class="dialog-copy">Stoppe im goldenen Bereich.</p>
           <div class="timing-track"><span class="target-zone"></span><i id="activity-needle"></i></div>
@@ -492,12 +635,15 @@ function shell(): string {
 
       <section id="menu-overlay" class="modal-backdrop" role="dialog" aria-modal="true" hidden>
         <article class="menu-panel">
-          <p class="eyebrow">3D-SPIELMENÜ</p>
-          <h2>Kurze Pause, lange Geschichte.</h2>
-          <p>Der 3D-Spielstand wird automatisch und getrennt vom 2D-Hauptspiel gespeichert.</p>
-          <button id="menu-resume" class="primary" type="button">WEITERSPIELEN</button>
-          <a class="menu-link" href="../lpc-main/">Zum vollständigen 2D-Hauptspiel</a>
-          <button id="menu-reset" class="danger-link" type="button">3D-Spielstand zurücksetzen</button>
+          <p class="eyebrow">PAUSE</p>
+          <h2>Am See bleibt die Zeit stehen.</h2>
+          <p>Dein Fortschritt wird auf diesem Gerät gespeichert.</p>
+          <div class="guide">Gehe zum goldenen Pfeil. Tippe auf die Entfernung oder drücke F, um den Weg einzublenden. Auf der Karte sind Spiele türkis markiert.</div>
+          <button id="menu-resume" class="primary" type="button">Weiterspielen</button>
+          <label>Grafik beim Neuladen
+            <select id="quality"><option value="auto">Automatisch</option><option value="high">Hohe Qualität</option><option value="low">Sparsam</option></select>
+          </label>
+          <button id="menu-reset" class="danger-link" type="button">Von vorn beginnen</button>
         </article>
       </section>
     </main>`;
@@ -511,7 +657,7 @@ function setMeter(root: HTMLElement, value: number, label: string, inverse = fal
   const normalized = Math.max(0, Math.min(100, value));
   const fill = root.querySelector<HTMLElement>('i b');
   const output = root.querySelector<HTMLElement>('strong');
-  if (fill) fill.style.width = `${inverse ? normalized : normalized}%`;
+  if (fill) fill.style.width = `${normalized}%`;
   if (output) output.textContent = label;
   root.dataset.warning = String(inverse ? normalized >= 72 : normalized <= 28);
 }
@@ -519,8 +665,8 @@ function setMeter(root: HTMLElement, value: number, label: string, inverse = fal
 function activityCopy(id: string): string {
   const copy: Record<string, string> = {
     flipCup: 'Stoppe den Marker im goldenen Bereich. Das simuliert den entscheidenden Becherflip der Trainingsrunde.',
-    beerPong: 'Timing und Nerven: Stoppe im Zentrum, bevor der Wurf zur Zeugenaussage wird.',
-    flunkyball: 'Treffen, trinken, STOPP hören. Für diesen 3D-Slice zählt der entscheidende Timingmoment.',
+    beerPong: 'Fixiere zuerst die Richtung, dann wirf mit der passenden Stärke. Ziele auf die Mitte.',
+    flunkyball: 'Treffen, trinken, STOPP hören. Stopp den Zeiger möglichst mittig.',
     maslHole: 'Masls Regel ist simpel, bis Masl sie erklärt. Triff den goldenen Moment.',
     hedge: 'Warte auf das kurze sichere Fenster zwischen Gundulas und Ulis Kontrollblicken.',
     ronnyBattle: 'Unterbrich Ronnys Vortrag genau dann, wenn selbst er Luft holen muss.',
@@ -532,10 +678,4 @@ function required<T extends Element>(root: ParentNode, selector: string, constru
   const element = root.querySelector(selector);
   if (!(element instanceof constructor)) throw new Error(`Required UI element missing: ${selector}`);
   return element;
-}
-
-export function targetWorldPosition(objective: QuestObjective): { x: number; z: number } | null {
-  if (!objective.targetId) return null;
-  const point = NPC_PLACEMENTS[objective.targetId] ?? (objective.targetId === 'campfire' ? { x: 650, y: 1130 } : null);
-  return point ? planToWorld(point) : null;
 }

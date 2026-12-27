@@ -3,12 +3,16 @@ import {
   AERIAL_WATER_POLYGONS,
   ARRIVAL_CAR_POSITION,
   BEACH_GATE,
+  FRIEND_CAMP_CENTER,
   OBJECT_PLACEMENTS,
   TAUCHER_CAR_POSITION,
   type Placement,
   type PlanPoint,
 } from '../game/aerialCampgroundPlan';
+import { applySprint89CampPlan } from '../game/sprint89CampPlan';
 import { colliderFromCenter, type AabbCollider, type MovementBounds } from './collision';
+
+applySprint89CampPlan();
 
 export const WORLD_SCALE = 0.012;
 export const PLAN_CENTER = { x: 1300, y: 900 } as const;
@@ -33,8 +37,28 @@ export function worldToPlan(point: { x: number; z: number }): PlanPoint {
   };
 }
 
+// Leave the walking lane of the beach gate and the parked car clear in 3D.
+// Rendering, terrain and collision detection must always use the same positions.
+export const CAMP_OBJECTS: Record<string, Placement> = {
+  ...OBJECT_PLACEMENTS,
+  'festival-lantern-2': { ...OBJECT_PLACEMENTS['festival-lantern-2'], y: 738 },
+  'beach-sign': { ...OBJECT_PLACEMENTS['beach-sign'], x: 1906, y: 489 },
+  'arrival-lantern-1': { ...OBJECT_PLACEMENTS['arrival-lantern-1'], x: 685, y: 1478 },
+  'lunch-sign': { ...OBJECT_PLACEMENTS['lunch-sign'], x: 1255, y: 1240 },
+};
+
+// Leave the southern approach to the campfire open for the player.
+function besideFire(dx:number, dy:number): PlanPoint {
+  return {x:FRIEND_CAMP_CENTER.x+dx,y:FRIEND_CAMP_CENTER.y+dy};
+}
+
+export const FIRE_CIRCLE: Record<string,PlanPoint> = {
+  andre:besideFire(-45,-81), rene:besideFire(64,-73), lars:besideFire(96,19),
+  danny:besideFire(-111,1), gregor:besideFire(11,-119),
+};
+
 export function createStaticColliders(): AabbCollider[] {
-  const objects = Object.entries(OBJECT_PLACEMENTS).flatMap(([id, placement]) => {
+  const objects = Object.entries(CAMP_OBJECTS).flatMap(([id, placement]) => {
     if (!placement.width || !placement.height || isDecorative(id)) return [];
     const footprint = objectFootprint(id, placement);
     const center = planToWorld({
@@ -84,8 +108,8 @@ export function createStaticColliders(): AabbCollider[] {
   });
 
   const cars = [
-    ['arrival', ARRIVAL_CAR_POSITION, 1.85, 0.92],
-    ['taucher', TAUCHER_CAR_POSITION, 0.92, 1.85],
+    ['arrival', ARRIVAL_CAR_POSITION, 0.92, 1.85],
+    ['taucher', TAUCHER_CAR_POSITION, 1.85, 0.92],
   ] as const;
   const carColliders = cars.map(([id, point, width, depth]) => {
     const center = planToWorld(point);
@@ -97,7 +121,7 @@ export function createStaticColliders(): AabbCollider[] {
 
 export function createGateCollider(): AabbCollider {
   const center = planToWorld({ x: 900, y: 1400 });
-  return colliderFromCenter('story:arrival-gate', center.x, center.z, 86 * WORLD_SCALE, 20 * WORLD_SCALE, 1.35);
+  return colliderFromCenter('story:arrival-gate', center.x, center.z, 1.45, 20 * WORLD_SCALE, 1.35);
 }
 
 export function createBeachGatePosts(): AabbCollider[] {

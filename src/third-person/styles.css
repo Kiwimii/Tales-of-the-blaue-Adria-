@@ -120,8 +120,8 @@ button { color: inherit; }
 .dialog-choice.danger { border-color: rgba(222,111,89,.5); }
 .dialog-choice:hover, .dialog-choice:focus-visible { background: rgba(255,255,255,.11); outline: 2px solid var(--gold); outline-offset: 2px; }
 .timing-track { position: relative; height: 44px; margin: 28px 0 18px; border: 1px solid rgba(255,255,255,.17); border-radius: 999px; background: linear-gradient(90deg, #8f473e, #b8803e 25%, #668e68 42%, #668e68 58%, #b8803e 75%, #8f473e); overflow: hidden; }
-.timing-track .target-zone { position: absolute; left: 34%; top: 0; bottom: 0; width: 32%; border-left: 2px solid rgba(255,239,169,.8); border-right: 2px solid rgba(255,239,169,.8); background: rgba(255,224,112,.18); }
-.timing-track i { position: absolute; left: -5px; top: 3px; width: 10px; height: 36px; border-radius: 999px; background: #fff8d6; box-shadow: 0 0 16px rgba(255,239,156,.9); will-change: transform; }
+.timing-track .target-zone { position: absolute; left: 29.2683%; top: 0; bottom: 0; width: 41.4634%; border-left: 2px solid rgba(255,239,169,.8); border-right: 2px solid rgba(255,239,169,.8); background: rgba(255,224,112,.18); }
+.timing-track i { position: absolute; left: 0; transform: translateX(-50%); top: 3px; width: 10px; height: 36px; border-radius: 999px; background: #fff8d6; box-shadow: 0 0 16px rgba(255,239,156,.9); will-change: transform; }
 .activity-result { min-height: 22px; color: #c8d5cd; text-align: center; font-size: 13px; font-weight: 750; }
 .activity-result[data-tone="good"] { color: var(--mint); }
 .activity-result[data-tone="warn"] { color: #e8a16d; }
@@ -177,4 +177,87 @@ button { color: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}
+
+/* The title screen looks out across the actual campsite. */
+.third-person-shell:has(#start-overlay:not([hidden])) > :is(header,aside,.interaction-prompt,.desktop-help,.mobile-controls,.mobile-look-zone,#cycle-action) { display:none; }
+.start-overlay { place-items:center start; padding-left:max(7vw, env(safe-area-inset-left)); backdrop-filter:none; background:linear-gradient(90deg,rgba(6,27,29,.94),rgba(7,31,34,.64) 34%,transparent 77%); }
+.start-panel { padding:8px; width:min(660px,100%); background:none; box-shadow:none; border:0; border-radius:0; overflow:visible; max-height:none; }
+.start-panel::before { display:none; }
+.start-panel .eyebrow { display:flex; align-items:center; gap:14px; letter-spacing:.28em; color:#ffdf89; font-size:clamp(10px,1vw,13px); }
+.start-panel .eyebrow::before { content:""; width:38px; height:2px; background:currentColor; }
+.start-panel h2 { margin:clamp(16px,4vh,46px) 0 0; font-size:clamp(52px,7vw,116px); line-height:1; letter-spacing:-.06em; text-shadow:0 4px 18px #04191b66; }
+.start-panel h2 span { display:block; font-size:.57em; font-weight:400; font-style:italic; letter-spacing:-.04em; color:#ffe09b; margin-bottom:5px; }
+#start-copy { margin:clamp(15px,3vh,32px) 0 clamp(20px,4vh,48px); color:#f0f3e5; font-size:clamp(15px,1.35vw,19px); max-width:37ch; line-height:1.55; }
+#start-3d { display:flex; align-items:center; justify-content:space-between; gap:36px; width:auto; padding:13px 22px; background:#ffda7c; color:#143737; box-shadow:0 5px 15px #091a1a36; border-radius:12px; font-size:16px; }
+#start-3d::after { content:'→'; font-size:24px; }
+#start-3d:focus:not(:focus-visible) { outline:none; }
+.start-links { justify-content:flex-start; margin-top:12px; }
+.start-links button { color:#eee6cc; padding:9px 0; }
+#dialog-overlay { z-index:110; }
+#quality { padding:9px; font:inherit; border:1px solid #789685; border-radius:8px; background:#193b35; color:inherit; }
+#face-objective,#cycle-action { cursor:pointer; display:flex; align-items:center; gap:7px; color:#ffdc81; background:#223f38; border:1px solid #ffe4a040; border-radius:10px; font-size:12px; font-weight:bold; padding:6px 10px; pointer-events:auto; }
+.objective-card > div { align-items:center; }
+#face-objective { margin:-6px -6px -5px 0; }
+#bearing { font: bold 18px/1 Arial; }
+#cycle-action { position:absolute; z-index:14; bottom:64px; left:calc(50% + 190px); min-height:42px; }
+#cycle-action kbd { border:1px solid #ffffff50; padding:3px; border-radius:3px; }
+.quick-inventory button:disabled { display:none; }
+.desktop-help { background:#0b211fbb; color:#e7f2e7; padding:8px 14px; border-radius:14px; font-size:11px; }
+@media (pointer:coarse),(max-width:900px) {
+  #cycle-action { bottom:max(114px,calc(env(safe-area-inset-bottom) + 99px)); left:auto; right:max(16px, env(safe-area-inset-right)); }
+  #cycle-action kbd { display:none; }
+  .mobile-action span { white-space:normal; line-height:1.16; }
+  .objective-card > div { gap:3px; letter-spacing:.06em; }
+  #face-objective { font-size:10px; }
+}
+@media (max-width:600px) and (orientation:portrait) {
+  .start-overlay { align-items:end; padding:24px 24px max(6vh,env(safe-area-inset-bottom)); background:linear-gradient(0deg,#071d20 0%,rgba(7,29,32,.8) 38%, transparent 85%); }
+  .start-panel h2 { font-size:13.8vw; }
+  #start-3d { width:100%; }
+}
+@media (max-height:560px) and (orientation:landscape) {
+  .minimap-card { top:90px; bottom:auto; width:min(124px,31vh); }
+  .minimap-card.expanded { width:min(50vw,78vh); top:50%; transform:translateY(-50%); z-index:21; }
+  #cycle-action { bottom:14px; left:50%; right:auto; transform:translateX(-50%); }
+  .start-panel h2 { font-size:min(10vw,15vh); }
+  .start-links { margin:0; }
+  .start-overlay { padding-block:4px; }
+  #start-copy { margin:12px 0; }
+}
+
+/* The throwing table uses the same WebGL context and lakeside scene. */
+.third-person-shell:has(#activity-overlay[data-game="beerPong"]:not([hidden])) > :is(header,aside,.interaction-prompt,.desktop-help,.mobile-controls,.mobile-look-zone,#cycle-action,.toast) { display:none; }
+#activity-overlay[data-game="beerPong"] { align-items:end; padding:10px 10px max(12px,env(safe-area-inset-bottom)); backdrop-filter:none; background:linear-gradient(transparent 62%,#091e22ac); }
+[data-game="beerPong"] .activity-panel { width:min(540px,100%); padding:14px 20px; border-radius:18px; }
+[data-game="beerPong"] .eyebrow { display:none; }
+[data-game="beerPong"] .activity-panel h2 { font-size:20px; padding-right:42px; margin-bottom:5px; }
+[data-game="beerPong"] .dialog-copy { margin:0; font-size:13px; padding-right:30px; }
+[data-game="beerPong"] .timing-track { margin:12px 0 6px; height:26px; }
+[data-game="beerPong"] .timing-track i { height:18px; }
+[data-game="beerPong"] .target-zone { left:39.5%; width:21%; }
+[data-game="beerPong"] .activity-result { margin:4px 0 0; min-height:16px; }
+@media (max-height:580px) {
+  [data-game="beerPong"] .activity-panel { padding:7px 10px; display:grid; grid-template-columns:1fr auto; align-items:center; gap:4px 14px; }
+  [data-game="beerPong"] :is(.dialog-copy,#activity-title) { display:none; }
+  [data-game="beerPong"] .timing-track { margin:0; }
+  [data-game="beerPong"] #activity-action { margin:0 40px 0 0; grid-column:2; grid-row:1 / span 2; font-size:11px; }
+  [data-game="beerPong"] .modal-close { top:10px; right:6px; }
+}
+
+.guide { font-size:14px; line-height:1.55; color:#b5cfc2; }
+.minimap-card em { color:var(--mint); font-style:normal; }
+.minimap-card.expanded canvas { cursor:zoom-out; }
+@media (pointer:fine) { .mobile-look-zone { pointer-events:none; } }
+@media (pointer:coarse),(max-width:900px) {
+  .quick-inventory { display:flex; gap:4px; }
+  .quick-inventory button { width:34px; height:34px; }
+  .quick-inventory button span { font-size:15px; }
+  .quick-inventory button b { min-width:14px; height:14px; }
+  .left-hud { width:116px; }
+}
+@media (max-width:360px) {
+  .mobile-joystick { width:92px; height:92px; left:10px; }
+  .mobile-action { right:10px; }
+  .mobile-sprint { right:110px; }
 }

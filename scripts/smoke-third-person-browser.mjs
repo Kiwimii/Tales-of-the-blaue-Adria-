@@ -1,6 +1,7 @@
-import { createReadStream, existsSync, rmSync } from 'node:fs';
+import { createReadStream, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
+import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 
 const root = join(process.cwd(), 'docs/third-person');
@@ -20,9 +21,10 @@ await new Promise((resolve) => server.listen(4183, '127.0.0.1', resolve));
 
 const pageUrl = 'http://127.0.0.1:4183/Tales-of-the-blaue-Adria-/third-person/?smoke=1&quality=low';
 const debuggingPort = 9333;
-const profile = `/tmp/adria-third-person-smoke-${process.pid}`;
-rmSync(profile, { recursive: true, force: true });
-const candidates = [process.env.CHROME_BIN, 'google-chrome', 'chromium', 'chromium-browser'].filter(Boolean);
+const profile = mkdtempSync(join(tmpdir(), 'adria-3d-smoke-'));
+const candidates = [process.env.CHROME_BIN,
+  ...(process.platform === 'win32' ? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe'] : []),
+  'google-chrome', 'chromium', 'chromium-browser'].filter(Boolean);
 let browser;
 for (const candidate of candidates) {
   browser = spawn(candidate, [
@@ -96,9 +98,11 @@ try {
     session.close();
   }
 } finally {
-  browser.kill('SIGKILL');
+  if (browser.exitCode === null && browser.signalCode === null) {
+    await new Promise(resolve => { browser.once('exit', resolve); browser.kill('SIGKILL'); });
+  }
   server.close();
-  rmSync(profile, { recursive: true, force: true });
+  rmSync(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 });
 }
 
 async function waitForTarget(port, url, timeoutMs) {

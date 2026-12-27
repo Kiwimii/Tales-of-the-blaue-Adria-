@@ -5,13 +5,15 @@ import { GameStore, type StorageAdapter } from '../game/state/GameStore';
 import type { GameSnapshot } from '../game/types';
 import { circleIntersectsAabb, moveCircle, type AabbCollider } from './collision';
 import { THIRD_PERSON_CHARACTERS, THIRD_PERSON_INTERACTIONS, type ThirdPersonInteraction } from './content';
+import { CampNavigation, interactionRange, PLAYER_RADIUS } from './navigation';
+import { PongTable } from './pong';
 import { ThirdPersonInput } from './input';
 import {
-  ARRIVAL_QUEST,
   THIRD_PERSON_PROGRESS_KEY,
   completeCampfire,
+  circuitScore,
+  finishCircuit,
   completeQuestInteraction,
-  createDefaultProgress,
   currentObjective,
   isGateOpen,
   loadProgress,
@@ -26,7 +28,6 @@ import { createGateCollider, createStaticColliders, planToWorld, WORLD_BOUNDS, w
 import './styles.css';
 
 const THIRD_PERSON_GAME_KEY = 'tales-blaue-adria-third-person-state-v1';
-const PLAYER_RADIUS = 0.27;
 const SAVE_INTERVAL = 1.5;
 const MINIMAP_INTERVAL = 0.09;
 
@@ -45,15 +46,33 @@ class ThirdPersonGame {
   private readonly world: AdriaWorld3D;
   private readonly player = createPlayerModel();
   private readonly input: ThirdPersonInput;
+  private readonly pong = new PongTable();
   private readonly raycaster = new THREE.Raycaster();
   private readonly staticColliders = createStaticColliders();
-  private readonly gateCollider = createGateCollider();
+  private readonly gate = createGateCollider();
+  private readonly closedColliders = [...this.staticColliders, this.gate];
+  private readonly navigation = new CampNavigation(this.staticColliders, this.gate);
+  private trailUntil = 0;
   private readonly store = new GameStore(new ThirdPersonStorage());
   private snapshot: GameSnapshot;
   private progress: ThirdPersonProgress;
   private playerYaw = Math.PI;
   private cameraYaw = 0;
-  private cameraPitch = 0.43;
+  private cameraPitch = 0.32;
+  private desiredYaw = 0;
+  private desiredPitch = .32;
+  private zoom = 5.1;
+  private stride = 0;
+  private readonly cameraTarget = new THREE.Vector3();
+  private readonly cameraRay = new THREE.Vector3();
+  private readonly hits: THREE.Intersection[] = [];
+  private readonly blockers: THREE.Mesh[] = [];
+  private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private needsRender = true;
+  private nearbyChoices: NearbyTarget[] = [];
+  private selectedId: string | null = null;
+  private lastNearbyX = NaN;
+  private lastNearbyZ = NaN;
   private cameraDistance = 5.1;
   private started = false;
   private modalOpen = true;
@@ -90,14 +109,17 @@ class ThirdPersonGame {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, quality === 'high' ? 1.65 : 1.15));
 
     this.world = new AdriaWorld3D(this.scene, quality);
-    this.scene.add(this.player);
+    for (const root of this.world.cameraBlockers) {
+      root.traverse(node => { if (node instanceof THREE.Mesh) this.blockers.push(node); });
+    }
+    this.scene.add(this.player, this.pong.root);
     const spawn = this.safeSpawn(this.progress.player ?? this.defaultSpawn());
     this.player.position.set(spawn.x, 0, spawn.z);
     this.playerYaw = spawn.yaw;
     this.player.rotation.y = spawn.yaw;
-    this.cameraYaw = spawn.yaw + Math.PI;
+    this.desiredYaw = this.cameraYaw = spawn.yaw + Math.PI + (this.progress.player ? 0 : .21);
     this.world.playerShadow.position.set(spawn.x, 0.025, spawn.z);
-    this.world.setGateOpen(isGateOpen(this.progress));
+    this.world.applyProgress(this.progress, isGateOpen(this.progress));
     this.setObjectiveTarget();
 
     this.input = new ThirdPersonInput(
@@ -108,19 +130,27 @@ class ThirdPersonGame {
       ui.sprintButton,
       () => this.interact(),
       () => this.toggleMenu(),
+      () => this.cycleAction(),
+      () => this.faceObjective(),
+      () => ui.toggleMap(),
     );
     this.input.setEnabled(false);
     this.ui.canvas.addEventListener('wheel', (event) => {
-      this.cameraDistance = THREE.MathUtils.clamp(this.cameraDistance + Math.sign(event.deltaY) * 0.42, 3.2, 7.3);
+      if (!this.modalOpen) this.zoom = THREE.MathUtils.clamp(this.zoom + THREE.MathUtils.clamp(event.deltaY * .006, -.8, .8), 2.5, 7.5);
     }, { passive: true });
     this.ui.canvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
       this.setModalOpen(true);
-      this.ui.showWebGlFailure('Der Browser hat den WebGL-Kontext verloren. Lade die Seite neu oder nutze den vollständigen 2D-Build.');
+      this.ui.showWebGlFailure('Der Browser hat den WebGL-Kontext verloren. Lade die Seite neu mit reduzierter Grafik.');
     });
     window.addEventListener('resize', () => this.resize());
     window.visualViewport?.addEventListener('resize', () => this.resize());
-    window.addEventListener('beforeunload', () => this.persist());
+    window.addEventListener('pagehide', () => this.persist());
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      this.persist();
+      if (this.started && !this.modalOpen) this.ui.showMenu();
+    });
     this.resize();
     this.refreshHud();
     this.ui.showStart(Boolean(localStorage.getItem(THIRD_PERSON_PROGRESS_KEY)));
@@ -131,7 +161,10 @@ class ThirdPersonGame {
     this.started = true;
     this.ui.hideStart();
     this.setModalOpen(false);
-    this.ui.showToast('3D-Build gestartet. Folge dem goldenen Zielmarker.', 'good');
+    this.needsRender = true;
+    this.updateNearby();
+    this.minimapAccumulator = MINIMAP_INTERVAL;
+    this.persist();
   }
 
   setModalOpen(open: boolean): void {
@@ -140,8 +173,8 @@ class ThirdPersonGame {
   }
 
   toggleMenu(): void {
-    if (!this.started) return;
-    if (this.ui.handleEscape()) return;
+    if (this.ui.handleEscape() || !this.started) return;
+    this.persist();
     this.ui.showMenu();
   }
 
@@ -149,11 +182,12 @@ class ThirdPersonGame {
     this.ui.showDialogue(
       '3D-SPIELSTAND',
       'Wirklich von vorn beginnen?',
-      'Nur der separate 3D-Spielstand wird gelöscht. Der vollständige 2D-Spielstand bleibt erhalten.',
+      'Dein Fortschritt und deine Bestwerte auf diesem Gerät werden gelöscht.',
       [
         { label: 'Abbrechen', action: () => this.ui.hideDialog() },
         {
           label: '3D-Spielstand löschen', tone: 'danger', action: () => {
+            this.started = false;
             localStorage.removeItem(THIRD_PERSON_PROGRESS_KEY);
             localStorage.removeItem(THIRD_PERSON_GAME_KEY);
             window.location.reload();
@@ -180,6 +214,7 @@ class ThirdPersonGame {
       player: { x: this.player.position.x, z: this.player.position.z },
       npcCount: this.world.npcObjects.size,
       interactionCount: this.world.interactionObjects.size,
+      camera: { yaw: this.cameraYaw, pitch: this.cameraPitch, distance: this.cameraDistance },
       renderCalls: this.renderer.info.render.calls,
       triangles: this.renderer.info.render.triangles,
       contextLost: this.renderer.getContext().isContextLost(),
@@ -215,14 +250,14 @@ class ThirdPersonGame {
     for (let index = 0; index < frames; index += 1) {
       const delta = 1 / 60;
       if (this.started && !this.modalOpen) {
-        this.updateCameraInput();
+        this.updateCameraInput(delta);
         this.updateMovement(delta);
         this.updateGameTime(delta);
         this.updateNearby();
       }
       this.updateCamera(delta);
-      this.world.update(performance.now() / 1000, delta);
-      this.renderer.render(this.scene, this.camera);
+      this.world.update(performance.now() / 1000, delta, this.player.position, this.started);
+      if (index === frames - 1) this.renderer.render(this.scene, this.camera);
     }
   }
 
@@ -235,40 +270,75 @@ class ThirdPersonGame {
   }
 
   private loop(time: number): void {
+    this.frame = requestAnimationFrame((next) => this.loop(next));
+    if (document.hidden) return;
+    const view = this.ui.throwView;
+    if (view) {
+      this.lastTime = time;
+      this.pong.update(this.camera.aspect, view.aim, view.strength, view.time);
+      this.renderer.render(this.scene, this.pong.camera);
+      return;
+    }
+    this.pong.root.visible = false;
+    if (!this.needsRender && this.modalOpen &&
+      (this.started || this.reducedMotion || time - this.lastTime < 50)) return;
+    this.needsRender = false;
     const delta = Math.min(0.05, Math.max(0, (time - this.lastTime) / 1000));
     this.lastTime = time;
     if (this.started && !this.modalOpen) {
-      this.updateCameraInput();
+      this.updateCameraInput(delta);
       this.updateMovement(delta);
       this.updateGameTime(delta);
       this.updateNearby();
       this.saveAccumulator += delta;
       if (this.saveAccumulator >= SAVE_INTERVAL) {
         this.saveAccumulator = 0;
-        this.persist();
+        const prev = this.progress.player;
+        if (!prev || prev.x !== this.player.position.x || prev.z !== this.player.position.z || prev.yaw !== this.playerYaw) this.persist();
       }
     }
     this.updateCamera(delta);
-    this.world.update(time / 1000, delta);
+    this.world.update(time / 1000, delta, this.player.position, this.started);
     this.minimapAccumulator += delta;
-    if (this.minimapAccumulator >= MINIMAP_INTERVAL) {
+    if (this.started && this.minimapAccumulator >= MINIMAP_INTERVAL) {
       this.minimapAccumulator = 0;
       const target = this.world.interactionTargetPosition(currentObjective(this.progress).targetId);
-      this.ui.updateMinimap(this.player.position, this.playerYaw, target);
+      const route = this.navigation.route(this.player.position);
+      this.world.showTrail(this.player.position, time < this.trailUntil ? route : []);
+      this.ui.updateMinimap(this.player.position, this.cameraYaw, target, route, this.nearby?.id === currentObjective(this.progress).targetId);
     }
     this.renderer.render(this.scene, this.camera);
-    this.frame = requestAnimationFrame((next) => this.loop(next));
   }
 
-  private updateCameraInput(): void {
+  faceObjective(): void {
+    if (this.modalOpen) return;
+    const p = this.player.position;
+    const route = this.navigation.route(p);
+    const target = route.find(q => Math.hypot(p.x-q.x,p.z-q.z)>.15) ?? this.world.interactionTargetPosition(currentObjective(this.progress).targetId);
+    this.trailUntil = performance.now() + 8500;
+    this.minimapAccumulator = MINIMAP_INTERVAL;
+    const yaw = target && Math.hypot(p.x-target.x,p.z-target.z) > .1
+      ? Math.atan2(p.x - target.x, p.z - target.z) : this.playerYaw + Math.PI;
+    this.desiredYaw = this.cameraYaw + Math.atan2(Math.sin(yaw-this.cameraYaw), Math.cos(yaw-this.cameraYaw));
+    this.desiredPitch = route.length > 1 ? .57 : .32;
+  }
+
+  private updateCameraInput(delta: number): void {
     const look = this.input.consumeLook();
-    this.cameraYaw -= look.x * 0.0042;
-    this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch - look.y * 0.0032, 0.18, 0.78);
+    this.desiredYaw -= look.x * 0.0042;
+    this.desiredPitch = THREE.MathUtils.clamp(this.desiredPitch - look.y * .0032, .035, 1.08);
+    this.cameraYaw = THREE.MathUtils.damp(this.cameraYaw, this.desiredYaw, 24, delta);
+    this.cameraPitch = THREE.MathUtils.damp(this.cameraPitch, this.desiredPitch, 24, delta);
   }
 
   private updateMovement(delta: number): void {
     const movement = this.input.movement();
     const inputLength = Math.min(1, Math.hypot(movement.x, movement.forward));
+    if (!inputLength) {
+      this.movementBlend = THREE.MathUtils.damp(this.movementBlend, 0, 15, delta);
+      this.animatePlayer(delta, false);
+      return;
+    }
     const forwardX = -Math.sin(this.cameraYaw);
     const forwardZ = -Math.cos(this.cameraYaw);
     const rightX = Math.cos(this.cameraYaw);
@@ -278,7 +348,7 @@ class ThirdPersonGame {
     const speed = movement.sprint ? 4.65 : 2.95;
     const colliders: AabbCollider[] = isGateOpen(this.progress)
       ? this.staticColliders
-      : [...this.staticColliders, this.gateCollider];
+      : this.closedColliders;
     const next = moveCircle(
       { x: this.player.position.x, z: this.player.position.z },
       { x: directionX * speed * delta, z: directionZ * speed * delta },
@@ -297,40 +367,40 @@ class ThirdPersonGame {
       this.playerYaw = dampAngle(this.playerYaw, targetYaw, 13, delta);
       this.player.rotation.y = this.playerYaw;
     }
-    this.animatePlayer(performance.now() / 1000, delta, movement.sprint && moved);
+    this.animatePlayer(delta, movement.sprint && moved);
   }
 
-  private animatePlayer(time: number, delta: number, sprinting: boolean): void {
-    const arms = this.player.userData.arms as THREE.Mesh[];
-    const legs = this.player.userData.legs as THREE.Mesh[];
-    const torso = this.player.userData.torso as THREE.Mesh;
+  private animatePlayer(delta: number, sprinting: boolean): void {
+    const arms = this.player.userData.arms as THREE.Group[];
+    const legs = this.player.userData.legs as THREE.Group[];
+    const body = this.player.userData.body as THREE.Group;
     const cadence = sprinting ? 12.5 : 8.2;
+    this.stride += delta * cadence * this.movementBlend;
     const amplitude = this.movementBlend * (sprinting ? 0.72 : 0.52);
-    arms.forEach((arm, index) => { arm.rotation.x = THREE.MathUtils.damp(arm.rotation.x, Math.sin(time * cadence + index * Math.PI) * amplitude, 18, delta); });
-    legs.forEach((leg, index) => { leg.rotation.x = THREE.MathUtils.damp(leg.rotation.x, Math.sin(time * cadence + (index + 1) * Math.PI) * amplitude, 18, delta); });
-    torso.position.y = 1.28 + Math.abs(Math.sin(time * cadence)) * this.movementBlend * 0.035;
+    arms.forEach((arm, index) => { arm.rotation.x = THREE.MathUtils.damp(arm.rotation.x, Math.sin(this.stride + index * Math.PI) * amplitude, 18, delta); });
+    legs.forEach((leg, index) => { leg.rotation.x = THREE.MathUtils.damp(leg.rotation.x, Math.sin(this.stride + (index + 1) * Math.PI) * amplitude, 18, delta); });
+    body.position.y = Math.abs(Math.sin(this.stride)) * this.movementBlend * 0.035;
   }
 
   private updateCamera(delta: number): void {
-    const target = new THREE.Vector3(this.player.position.x, 1.2, this.player.position.z);
-    const horizontal = Math.cos(this.cameraPitch) * this.cameraDistance;
-    const desired = new THREE.Vector3(
-      target.x + Math.sin(this.cameraYaw) * horizontal,
-      target.y + Math.sin(this.cameraPitch) * this.cameraDistance,
-      target.z + Math.cos(this.cameraYaw) * horizontal,
-    );
-    const ray = desired.clone().sub(target);
-    const desiredDistance = ray.length();
-    ray.normalize();
+    if (!this.started) {
+      const sway = this.reducedMotion ? 0 : Math.sin(performance.now() / 10500) * 1.4;
+      this.camera.position.set(2 + sway, 5.2, 10.1);
+      this.camera.lookAt(7.7, 1.6, -2.5);
+      return;
+    }
+    const target = this.cameraTarget.copy(this.player.position);
+    target.y = 1.16;
+    const horizontal = Math.cos(this.cameraPitch);
+    const ray = this.cameraRay.set(Math.sin(this.cameraYaw) * horizontal, Math.sin(this.cameraPitch), Math.cos(this.cameraYaw) * horizontal);
     this.raycaster.set(target, ray);
-    this.raycaster.camera = this.camera;
-    this.raycaster.far = desiredDistance;
-    const hits = this.raycaster.intersectObjects(this.world.cameraBlockers, true)
-      .filter((hit) => !(hit.object instanceof THREE.Sprite));
-    if (hits[0] && hits[0].distance < desiredDistance) desired.copy(target).addScaledVector(ray, Math.max(0.9, hits[0].distance - 0.32));
-    this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, desired.x, 11, delta);
-    this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, desired.y, 11, delta);
-    this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, desired.z, 11, delta);
+    this.raycaster.far = Math.max(this.zoom, this.cameraDistance) + .25;
+    this.hits.length = 0;
+    this.raycaster.intersectObjects(this.blockers, false, this.hits);
+    const clearance = this.hits.length ? Math.max(.18, this.hits[0].distance - .24) : Infinity;
+    this.cameraDistance = Math.min(clearance, THREE.MathUtils.damp(this.cameraDistance, this.zoom, 9, delta));
+    this.player.visible = this.cameraDistance > .82;
+    this.camera.position.copy(target).addScaledVector(ray, this.cameraDistance);
     this.camera.lookAt(target);
   }
 
@@ -343,7 +413,19 @@ class ThirdPersonGame {
     }
   }
 
+  cycleAction(): void {
+    if (this.modalOpen || this.nearbyChoices.length < 2) return;
+    const index = this.nearbyChoices.findIndex(item => item.id === this.nearby?.id);
+    this.nearby = this.nearbyChoices[(index + 1) % this.nearbyChoices.length];
+    this.selectedId = this.nearby.id;
+    this.ui.setInteraction(this.nearby, this.nearbyChoices.length);
+  }
+
   private updateNearby(): void {
+    const { x, z } = this.player.position;
+    if (x === this.lastNearbyX && z === this.lastNearbyZ) return;
+    this.lastNearbyX = x;
+    this.lastNearbyZ = z;
     const objective = currentObjective(this.progress);
     const gateOpen = isGateOpen(this.progress);
     const candidates: NearbyTarget[] = [];
@@ -352,7 +434,7 @@ class ThirdPersonGame {
       if (interaction.kind === 'story' && interaction.id !== objective.id) continue;
       const point = planToWorld(interaction);
       const distance = Math.hypot(point.x - this.player.position.x, point.z - this.player.position.z);
-      const radius = Math.max(0.92, interaction.radius * 0.012);
+      const radius = interactionRange(interaction.radius);
       if (distance <= radius) candidates.push({
         id: interaction.id,
         label: interaction.label,
@@ -366,15 +448,21 @@ class ThirdPersonGame {
       const npc = this.world.npcObjects.get(character.id);
       if (!npc) continue;
       const distance = npc.position.distanceTo(this.player.position);
-      if (distance <= 1.25) candidates.push({ id: character.id, label: `Mit ${character.name} sprechen`, distance, type: 'npc' });
+      if (distance <= interactionRange()) candidates.push({ id: character.id, label: `Mit ${character.name} sprechen`, distance, type: 'npc' });
     }
     candidates.sort((a, b) => {
       const aObjective = a.id === objective.targetId ? -1 : 0;
       const bObjective = b.id === objective.targetId ? -1 : 0;
       return aObjective - bObjective || a.distance - b.distance;
     });
-    this.nearby = candidates[0] ?? null;
-    this.ui.setInteraction(this.nearby ? { id: this.nearby.id, label: this.nearby.label } : null);
+    const selected = this.selectedId && candidates.find(item => item.id === this.selectedId);
+    if (!selected) this.selectedId = null;
+    const next = selected || candidates[0] || null;
+    if (next?.label !== this.nearby?.label || candidates.length !== this.nearbyChoices.length) {
+      this.ui.setInteraction(next, candidates.length);
+    }
+    this.nearbyChoices = candidates;
+    this.nearby = next;
   }
 
   private handleStory(interaction: ThirdPersonInteraction): void {
@@ -390,7 +478,7 @@ class ThirdPersonGame {
       if (interaction.id === 'firstBeer') this.store.useItem('bier');
       this.store.advanceMinutes(interaction.id === 'gundula' ? 12 : 4);
       saveProgress(localStorage, this.progress);
-      this.world.setGateOpen(isGateOpen(this.progress));
+      this.world.applyProgress(this.progress, isGateOpen(this.progress));
       this.setObjectiveTarget();
       this.ui.showToast(message, 'good');
       this.refreshHud();
@@ -422,12 +510,15 @@ class ThirdPersonGame {
     const visual = THIRD_PERSON_CHARACTERS.find((character) => character.id === id);
     if (!relationship && !visual) return;
     const objective = currentObjective(this.progress);
-    const firstMeeting = objective.targetId === id && meetFriend(this.progress, id);
+    const firstMeeting = objective.id === 'meet-' + id;
     const choices: DialogueChoice[] = [
       {
         label: firstMeeting ? 'Zum Zeltkreis schicken' : 'Kurz weiterreden',
         tone: 'primary',
         action: () => {
+          if (firstMeeting && meetFriend(this.progress, id)) {
+            this.world.applyProgress(this.progress, true);
+          }
           this.store.socialize(id);
           saveProgress(localStorage, this.progress);
           this.ui.hideDialog();
@@ -459,18 +550,32 @@ class ThirdPersonGame {
       return;
     }
     if (interaction.id === 'campfire') {
-      const completed = completeCampfire(this.progress);
-      if (completed) {
-        saveProgress(localStorage, this.progress);
+      const first = completeCampfire(this.progress);
+      if (first) {
+        this.persist();
         this.setObjectiveTarget();
-        this.refreshHud();
-        this.ui.showDialogue('TEAM GEBILDET', 'Alle wieder am Feuer', 'Fünf Freunde, ein Zeltkreis und noch immer kein realistischer Ablaufplan. Die freie 3D-Erkundung ist freigeschaltet.', [
-          { label: 'Wochenende freigeben', tone: 'primary', action: () => this.ui.hideDialog() },
-        ]);
-      } else {
-        this.ui.showDialogue('FEUERSTELLE', 'Noch fehlen Leute', `Aktuell sind ${this.progress.metFriends.length}/5 Freunde gefunden. ${objective.text}`, [
+      }
+      if (!this.progress.campfireComplete) {
+        this.ui.showDialogue('FEUERSTELLE', 'Noch fehlen Leute', objective.text, [
           { label: 'Weitersuchen', tone: 'primary', action: () => this.ui.hideDialog() },
         ]);
+      } else if (finishCircuit(this.progress)) {
+        this.persist();
+        this.setObjectiveTarget();
+        this.ui.showDialogue('PLATZRUNDE · 6/6', 'Meister der Blauen Adria',
+          'Mit ' + circuitScore(this.progress) + ' von 600 Punkten holt ihr den goldenen Campingbecher. Uli graviert eure Namen mit dem Zelthering ein.',
+          [{label:'Am See bleiben',tone:'primary', action:() => this.ui.hideDialog()}]);
+      } else {
+        const choices: DialogueChoice[] = [
+          {label:'Eine halbe Stunde ausruhen', action:() => { this.store.rest(30); this.ui.hideDialog(); }},
+          {label:'Weiter erkunden', action:() => this.ui.hideDialog()},
+        ];
+        if (this.progress.circuit === 'off') choices.unshift({
+          label:'Platzrunde starten', detail:'Sechs Stationen am See. Deine bisherigen Bestwerte zählen mit.', tone:'primary',
+          action:() => { this.progress.circuit = 'active'; this.persist(); this.setObjectiveTarget(); this.ui.hideDialog(); },
+        });
+        this.ui.showDialogue(first ? 'TEAM GEBILDET' : 'AM LAGERFEUER', first ? 'Alle wieder am Feuer' : 'Eine kurze Pause',
+          first ? 'Fünf Freunde und ein Zeltkreis. Die anderen wetten, dass ihr keine sechs Spiele gewinnt.' : objective.text, choices);
       }
       return;
     }
@@ -480,7 +585,7 @@ class ThirdPersonGame {
       ]);
       return;
     }
-    this.ui.showDialogue('ORT ENTDECKT', interaction.label, 'Der Ort ist im 3D-Build vollständig begehbar und bleibt als Orientierungspunkt auf der Karte erhalten.', [
+    this.ui.showDialogue('ORT ENTDECKT', interaction.label, 'Von hier aus kannst du den Campingplatz weiter erkunden.', [
       { label: 'Weiter', tone: 'primary', action: () => this.ui.hideDialog() },
     ]);
   }
@@ -498,21 +603,28 @@ class ThirdPersonGame {
         success ? `${interaction.label}: ${score} Punkte. Bestwert ${Math.round(result.best)}.` : `${interaction.label}: ${score} Punkte. Noch einmal geht immer.`,
         success ? 'good' : 'warn',
       );
-      this.refreshHud();
+      this.setObjectiveTarget();
     });
   }
 
   private refreshHud(): void {
     if (!this.ui || !this.progress || !this.snapshot) return;
     const objective = currentObjective(this.progress);
-    const target = this.world?.interactionTargetPosition(objective.targetId) ?? fallbackObjectivePosition(objective.targetId);
-    const distance = target ? target.distanceTo(this.player?.position ?? target) : null;
-    this.ui.updateHud(this.snapshot, this.progress, objective, distance);
+    this.world?.setTime(this.snapshot.minutes);
+    this.ui.updateHud(this.snapshot, this.progress, objective);
   }
 
   private setObjectiveTarget(): void {
     const objective = currentObjective(this.progress);
     this.world.setActiveTarget(objective.targetId);
+    const radius = THIRD_PERSON_INTERACTIONS.find(t => t.id === objective.targetId)?.radius;
+    this.navigation.setTarget(this.world.interactionTargetPosition(objective.targetId), interactionRange(radius), !isGateOpen(this.progress));
+    this.trailUntil = 0;
+    this.world.showTrail(this.player.position, []);
+    this.selectedId = null;
+    this.lastNearbyX = NaN;
+    this.updateNearby();
+    this.minimapAccumulator = MINIMAP_INTERVAL;
     this.refreshHud();
   }
 
@@ -525,6 +637,7 @@ class ThirdPersonGame {
   }
 
   private resize(): void {
+    this.needsRender = true;
     const width = Math.max(1, this.ui.canvas.clientWidth);
     const height = Math.max(1, this.ui.canvas.clientHeight);
     this.camera.aspect = width / height;
@@ -584,16 +697,6 @@ function baseActivityId(id: string): 'battle' | 'flipCup' | 'beerPong' | 'flunky
   return null;
 }
 
-function fallbackObjectivePosition(id: string | null): THREE.Vector3 | null {
-  if (!id) return null;
-  const objective = ARRIVAL_QUEST.find((entry) => entry.targetId === id);
-  if (!objective) return null;
-  const position = ARRIVAL_STORY_PLACEMENTS[id as keyof typeof ARRIVAL_STORY_PLACEMENTS];
-  if (!position) return null;
-  const world = planToWorld(position);
-  return new THREE.Vector3(world.x, 0, world.z);
-}
-
 function dampAngle(current: number, target: number, lambda: number, delta: number): number {
   const difference = Math.atan2(Math.sin(target - current), Math.cos(target - current));
   return current + difference * (1 - Math.exp(-lambda * delta));
@@ -619,6 +722,8 @@ let game: ThirdPersonGame | null = null;
 let ui: ThirdPersonUi;
 ui = new ThirdPersonUi(app, {
   action: () => game?.interact(),
+  cycle: () => game?.cycleAction(),
+  face: () => game?.faceObjective(),
   menu: () => game?.toggleMenu(),
   start: () => game?.start(),
   reset: () => game?.requestReset(),

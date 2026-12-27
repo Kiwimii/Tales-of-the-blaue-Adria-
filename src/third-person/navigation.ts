@@ -1,0 +1,117 @@
+import { circleIntersectsAabb, type AabbCollider, type Point2 } from './collision';
+import { WORLD_BOUNDS as bounds, WORLD_SCALE } from './worldModel';
+
+export const PLAYER_RADIUS = .27;
+const step = .12;
+const columns = Math.round((bounds.maxX-bounds.minX) / step);
+const rows = Math.round((bounds.maxZ-bounds.minZ) / step);
+
+export function interactionRange(radius?:number):number {
+  return radius === undefined ? 1.25 : Math.max(.92, radius * WORLD_SCALE);
+}
+
+function point(index: number): Point2 {
+  return {x:bounds.minX+(index%columns+.5)*step, z:bounds.minZ+(Math.floor(index/columns)+.5)*step};
+}
+
+function indexOf(p: Point2): number {
+  return Math.floor((p.z-bounds.minZ)/step)*columns + Math.floor((p.x-bounds.minX)/step);
+}
+
+const distance = (a:Point2,b:Point2) => Math.hypot(a.x-b.x,a.z-b.z);
+const solid = -2, unseen = -1;
+
+// Reverse search from every walkable interaction position. Build the distance
+// field once per objective so walking off the route never requires a new search.
+export class CampNavigation {
+  private readonly field = new Int32Array(columns * rows);
+  private readonly queue = new Int32Array(columns * rows);
+  private readonly blocked = new Uint8Array(columns * rows);
+  private target: Point2 | null = null;
+  private range = 0;
+  private gateClosed = false;
+
+  constructor(private readonly obstacles: AabbCollider[], private readonly gate: AabbCollider) {
+    for(let i=0; i<this.field.length;i++){
+      const p=point(i);
+      if (p.x < bounds.minX+PLAYER_RADIUS || p.x > bounds.maxX-PLAYER_RADIUS ||
+          p.z < bounds.minZ+PLAYER_RADIUS || p.z > bounds.maxZ-PLAYER_RADIUS ||
+          obstacles.some(c=>circleIntersectsAabb(p,PLAYER_RADIUS+.012,c))) this.blocked[i]=1;
+    }
+  }
+
+  setTarget(target:Point2|null, range:number, closed:boolean):void {
+    this.target=target;
+    this.range=range;
+    this.gateClosed=closed;
+    if (!target) return;
+    let end=0;
+    for(let i=0;i<this.field.length;i++) {
+      const p=point(i);
+      if(this.blocked[i] || (closed && circleIntersectsAabb(p,PLAYER_RADIUS+.012,this.gate))) {
+        this.field[i]=solid;
+      } else if (distance(p,target) < range-.045) {
+        this.field[i]=i;
+        this.queue[end++]=i;
+      } else this.field[i]=unseen;
+    }
+    const offsets = [1,-1,columns,-columns];
+    for(let cursor=0;cursor<end;cursor++){
+      const i=this.queue[cursor];
+      for(const offset of offsets){
+        const next=i+offset;
+        if(this.field[next]!==unseen) continue;
+        this.field[next]=i;
+        this.queue[end++]=next;
+      }
+    }
+  }
+
+  // Shortcut through open areas only if the whole player fits, including at corners.
+  private clear(a:Point2,b:Point2):boolean {
+    const n=Math.ceil(distance(a,b)/.06);
+    const p={x:a.x,z:a.z};
+    for(let i=1;i<=n;i++){
+      p.x=a.x+(b.x-a.x)*i/n;
+      p.z=a.z+(b.z-a.z)*i/n;
+      if(this.gateClosed && circleIntersectsAabb(p,PLAYER_RADIUS,this.gate)) return false;
+      for(const c of this.obstacles) if(circleIntersectsAabb(p,PLAYER_RADIUS,c)) return false;
+    }
+    return true;
+  }
+
+  route(from:Point2):Point2[] {
+    if (!this.target || distance(from,this.target) <= this.range) return [];
+    let i=indexOf(from);
+    if(!(this.field[i]>=0)){
+      let best=Infinity;
+      const origin=i;
+      for(let dx=-2;dx<=2;dx++) for(let dz=-2;dz<=2;dz++) {
+        const j=origin+dx+dz*columns;
+        if(!(this.field[j]>=0)) continue;
+        const p=point(j), d=distance(from,p);
+        if(d<best && this.clear(from,p)){ i=j;best=d; }
+      }
+      if(!Number.isFinite(best)) return [];
+    }
+    const bends:Point2[]=[];
+    let dir=0;
+    while(this.field[i]!==i){
+      const offset=this.field[i]-i;
+      if(dir && dir!==offset) bends.push(point(i));
+      dir=offset;
+      i=this.field[i];
+    }
+    bends.push(point(i));
+    const route:Point2[]=[];
+    let start=from;
+    for(let j=0;j<bends.length;j++){
+      let k=bends.length-1;
+      while(k>j && !this.clear(start,bends[k])) k--;
+      start=bends[k];
+      route.push(start);
+      j=k;
+    }
+    return route;
+  }
+}

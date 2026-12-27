@@ -23,6 +23,7 @@ export interface ThirdPersonProgress {
   completedInteractions: string[];
   metFriends: ReunionId[];
   campfireComplete: boolean;
+  circuit: 'off' | 'active' | 'finished';
   activityResults: Record<string, ActivityResult>;
   player: { x: number; z: number; yaw: number } | null;
   updatedAt: number;
@@ -74,6 +75,7 @@ export function createDefaultProgress(now = Date.now()): ThirdPersonProgress {
     completedInteractions: [],
     metFriends: [],
     campfireComplete: false,
+    circuit: 'off',
     activityResults: {},
     player: null,
     updatedAt: now,
@@ -117,6 +119,7 @@ export function normalizeProgress(value: unknown, now = Date.now()): ThirdPerson
     completedInteractions,
     metFriends,
     campfireComplete: Boolean(input.campfireComplete),
+    circuit: input.campfireComplete && (input.circuit === 'active' || input.circuit === 'finished') ? input.circuit : 'off',
     activityResults,
     player,
     updatedAt: Number.isFinite(input.updatedAt) ? Number(input.updatedAt) : now,
@@ -126,6 +129,22 @@ export function normalizeProgress(value: unknown, now = Date.now()): ThirdPerson
 export function saveProgress(storage: Pick<Storage, 'setItem'>, progress: ThirdPersonProgress, now = Date.now()): void {
   progress.updatedAt = now;
   storage.setItem(THIRD_PERSON_PROGRESS_KEY, JSON.stringify(progress));
+}
+
+export const CIRCUIT = [
+  ['flipCup','Flip Cup am Zeltkreis'], ['hedge','An der Hecke vorbeischleichen'],
+  ['ronnyBattle','Frustduell gegen Ronny'], ['beerPong','Beer Pong auf der Festwiese'],
+  ['maslHole','Masls Herausforderung'], ['flunkyball','Flunkyball am Strand'],
+] as const;
+
+export function circuitScore(progress: ThirdPersonProgress): number {
+  return CIRCUIT.reduce((total,[id]) => total + (progress.activityResults[id]?.best ?? 0), 0);
+}
+
+export function finishCircuit(progress: ThirdPersonProgress): boolean {
+  if (!progress.campfireComplete || progress.circuit !== 'active' || !CIRCUIT.every(([id]) => progress.activityResults[id]?.completed)) return false;
+  progress.circuit = 'finished';
+  return true;
 }
 
 export function currentObjective(progress: ThirdPersonProgress): QuestObjective {
@@ -151,9 +170,20 @@ export function currentObjective(progress: ThirdPersonProgress): QuestObjective 
     };
   }
 
+  if (progress.circuit === 'active') {
+    const remaining = CIRCUIT.filter(([id]) => !progress.activityResults[id]?.completed);
+    const next = remaining[0];
+    const kicker = 'PLATZRUNDE · ' + (CIRCUIT.length - remaining.length) + '/' + CIRCUIT.length;
+    return next
+      ? {id:'play-' + next[0], targetId:next[0], kicker, title:next[1], text:'Schaffe mindestens 58 Punkte an jeder Station. Die Reihenfolge bestimmst du.'}
+      : {id:'circuit-finish', targetId:'campfire', kicker, title:'Zurück ans Lagerfeuer', text:'Alle sechs Stationen geschafft. Am Feuer wartet die Siegerehrung.'};
+  }
+  if (progress.circuit === 'finished') {
+    return {id:'free-roam', targetId:null, kicker:'PLATZRUNDE · 6/6', title:'Meister der Blauen Adria', text:'Deine Bestwerte ergeben ' + circuitScore(progress) + ' von 600 Punkten. Du kannst jede Station erneut spielen.'};
+  }
   return {
-    id: 'free-roam', targetId: 'beerPong', kicker: 'FREIES WOCHENENDE', title: 'Die Blaue Adria gehört euch',
-    text: 'Erkunde den Platz, sprich mit den Figuren und probiere die markierten Aktivitäten aus.',
+    id: 'free-roam', targetId: null, kicker: 'FREIES WOCHENENDE', title: 'Die Blaue Adria gehört euch',
+    text: 'Erkunde den See oder starte am Lagerfeuer die Platzrunde mit sechs Stationen.',
   };
 }
 

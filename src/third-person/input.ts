@@ -26,16 +26,21 @@ export class ThirdPersonInput {
     private readonly sprintButton: HTMLButtonElement,
     onAction: () => void,
     onMenu: () => void,
+    onCycle: () => void,
+    onFace: () => void,
+    onMap: () => void,
   ) {
     window.addEventListener('keydown', (event) => {
+      if (event.code === 'Escape' && !event.repeat) { onMenu(); return; }
+      if (!this.enabled || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target instanceof HTMLButtonElement && ['Enter','Space'].includes(event.code)) return;
       if (isMovementKey(event.code)) event.preventDefault();
+      if (event.repeat) return;
       this.keys.add(event.code);
-      if (event.code === 'Escape' && !event.repeat) {
-        onMenu();
-        return;
-      }
-      if (!this.enabled || event.repeat) return;
       if (event.code === 'KeyE' || event.code === 'Enter') onAction();
+      if (event.code === 'KeyR') onCycle();
+      if (event.code === 'KeyF') onFace();
+      if (event.code === 'KeyM') onMap();
     });
     window.addEventListener('keyup', (event) => this.keys.delete(event.code));
     window.addEventListener('blur', () => this.reset());
@@ -62,10 +67,11 @@ export class ThirdPersonInput {
     };
     this.canvas.addEventListener('pointerup', endCanvas);
     this.canvas.addEventListener('pointercancel', endCanvas);
+    this.canvas.addEventListener('lostpointercapture', endCanvas);
     this.canvas.addEventListener('wheel', (event) => event.preventDefault(), { passive: false });
 
     this.joystick.addEventListener('pointerdown', (event) => {
-      if (!this.enabled) return;
+      if (!this.enabled || this.movePointer !== null) return;
       event.preventDefault();
       this.movePointer = event.pointerId;
       this.joystick.setPointerCapture(event.pointerId);
@@ -86,7 +92,7 @@ export class ThirdPersonInput {
     this.joystick.addEventListener('lostpointercapture', endJoystick);
 
     this.lookZone.addEventListener('pointerdown', (event) => {
-      if (!this.enabled || event.pointerType !== 'touch') return;
+      if (!this.enabled || this.lookPointer !== null || event.pointerType !== 'touch') return;
       this.lookPointer = event.pointerId;
       this.previousLook = { x: event.clientX, y: event.clientY };
       this.lookZone.setPointerCapture(event.pointerId);
@@ -102,9 +108,11 @@ export class ThirdPersonInput {
     };
     this.lookZone.addEventListener('pointerup', endLook);
     this.lookZone.addEventListener('pointercancel', endLook);
+    this.lookZone.addEventListener('lostpointercapture', endLook);
 
     const sprintOn = (event: PointerEvent): void => {
       event.preventDefault();
+      if (!this.enabled) return;
       this.sprintTouch = true;
       this.sprintButton.classList.add('pressed');
       this.sprintButton.setPointerCapture(event.pointerId);
@@ -153,8 +161,10 @@ export class ThirdPersonInput {
       x = x / length * radius;
       y = y / length * radius;
     }
-    this.joystickX = x / radius;
-    this.joystickY = y / radius;
+    const reach = Math.min(1, length / radius);
+    const gain = reach <= .1 ? 0 : (reach - .1) / (.9 * reach);
+    this.joystickX = x / radius * gain;
+    this.joystickY = y / radius * gain;
     this.joystickKnob.style.transform = `translate(${x}px, ${y}px)`;
   }
 

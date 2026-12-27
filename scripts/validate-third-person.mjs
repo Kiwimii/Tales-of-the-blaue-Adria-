@@ -18,12 +18,16 @@ assert(!files.some((file) => file.endsWith('.map')), 'Third-person build must no
 assert(html.includes('third-person-v1'), 'Third-person release marker is missing.');
 assert(html.includes('/Tales-of-the-blaue-Adria-/third-person/assets/'), 'Third-person build uses the wrong GitHub Pages base path.');
 
+for (const path of ['index.html','next/index.html','lpc-main/index.html','lpc-test/index.html','redesign/index.html']) {
+  const page = readFileSync(resolve(root, 'docs', path), 'utf8');
+  assert(page.includes('third-person/') && page.includes('location.replace('), 'Missing 3D redirect in ' + path);
+}
 const javascript = scripts.map((file) => readFileSync(resolve(assetDirectory, file), 'utf8')).join('\n');
 const stylesheet = styles.map((file) => readFileSync(resolve(assetDirectory, file), 'utf8')).join('\n');
 for (const marker of [
   'tales-blaue-adria-third-person-progress-v1',
   'tales-blaue-adria-third-person-state-v1',
-  '3D THIRD PERSON',
+  'WOCHENENDE AM SEE',
   'Kofferraum öffnen',
   'Die Schranke hat zwei Namen',
   'RUNDE STARTEN',
