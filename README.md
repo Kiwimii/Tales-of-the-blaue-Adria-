@@ -17,7 +17,22 @@ Am Feuer entscheidest du, ob du den Platz frei erkundest oder sechs Spiele angeh
 | Karte vergrößern | M oder Karte anklicken | Karte antippen |
 | Pause | Esc | Menü oben rechts |
 
-Der goldene Weg führt zu einer erreichbaren Stelle am Ziel. Die Karte zeigt die Route, Gebäude und nach Öffnung der Schranke die Spiele in Türkis. Beim Beer Pong bestimmst du erst die Richtung und dann die Wurfstärke. Der Ring zeigt den Punkt, an dem der Ball die Höhe des Becherrands erreicht.
+Der goldene Weg führt zu einer erreichbaren Stelle am Ziel. Auf der Karte sind offene Spiele türkis markiert. Goldene Haken zeigen, welche Stationen du bereits gewonnen hast.
+
+## Die sechs Minispiele
+
+Über **Minispiele** auf dem Titelbild oder **Minispiele trainieren** im Pausenmenü erreichst du alle Stationen sofort. Dort kannst du Trainingsrekorde und Bestwerte vom Platz vergleichen. Für die Siegerehrung zählt, was du an den Stationen in der Spielwelt erreichst.
+
+| Station | So spielst du |
+| --- | --- |
+| Flip Cup | Halte den Knopf oder die Leertaste und lass im goldenen Bereich los. Drei Becher, drei unterschiedliche Zielbereiche. |
+| Beer Pong | Peile mit zwei Tastendrücken erst die Richtung und dann die Tiefe an. Triff jeweils den goldenen Becher. Mit R kannst du vor dem Wurf neu zielen. |
+| Flunkyball | Triff die Flasche in höchstens drei Versuchen. Drücke achtmal abwechselnd A und D oder die beiden Lauftasten. Warte auf STOPP und reagiere sofort. |
+| Heimlich vorbei | Halte zum Schleichen gedrückt. Lass bei Gelb los und bleib bei Rot stehen. Nach drei Alarmen endet die Runde. |
+| Komm ans Loch | Steuere die Kugel mit WASD, Pfeiltasten oder durch Antippen und Ziehen auf der Bahn. Lenke um die Stifte und zuerst ins goldene Loch. |
+| Ronnys Frustduell | Merke dir zwei, drei und schließlich vier Sprüche und wiederhole sie mit den drei Tasten oder den Ziffern 1 bis 3. |
+
+Du kannst mit Leertaste oder E starten und Aktionen ausführen. P pausiert die Runde, Esc verlässt sie. Nach dem Ergebnis startet R eine Revanche. Ein abgebrochener Versuch zählt nicht. Fertige Ergebnisse werden sofort gespeichert. Bronze gibt es ab 58, Silber ab 73 und Gold ab 86 Punkten.
 
 ## Starten und testen
 
@@ -29,6 +44,6 @@ Das Projekt verwendet Node.js ab Version 24. Nach `npm ci` startet `npm run dev`
 
 Die Webfassung liegt in `docs/third-person/`. Der Haupteinstieg und frühere Spieladressen leiten dorthin weiter. Der Build lädt keine 2D-Kampagne. Gemeinsame Spielregeln und Kartendaten liegen in `src/game/`. Ältere Quellen und Entwicklungsnotizen können noch frühere Versionen beschreiben.
 
-Spielstände bleiben im jeweiligen Browser. Die Offline-Datei und die Website teilen keinen Speicher. Alte 3D-Spielstände werden beim Laden ergänzt. Ein Neustart über „Von vorn beginnen“ löscht nach Bestätigung nur die beiden Speicherstände der 3D-Fassung.
+Spielstände bleiben im jeweiligen Browser. Die Offline-Datei und die Website teilen keinen Speicher. Alte 3D-Spielstände werden beim Laden ergänzt. Ein Neustart über „Von vorn beginnen“ löscht nach Bestätigung nur die beiden Speicherstände der 3D-Kampagne. Deine Trainingsrekorde bleiben erhalten.
 
 [Technische Hinweise](docs/THIRD-PERSON-V1.md) · [Quellen und Lizenzen](THIRD_PARTY_ASSETS.md)

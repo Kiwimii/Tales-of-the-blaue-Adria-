@@ -6,7 +6,6 @@ import type { GameSnapshot } from '../game/types';
 import { circleIntersectsAabb, moveCircle, type AabbCollider } from './collision';
 import { THIRD_PERSON_CHARACTERS, THIRD_PERSON_INTERACTIONS, type ThirdPersonInteraction } from './content';
 import { CampNavigation, interactionRange, PLAYER_RADIUS } from './navigation';
-import { PongTable } from './pong';
 import { ThirdPersonInput } from './input';
 import {
   THIRD_PERSON_PROGRESS_KEY,
@@ -46,7 +45,6 @@ class ThirdPersonGame {
   private readonly world: AdriaWorld3D;
   private readonly player = createPlayerModel();
   private readonly input: ThirdPersonInput;
-  private readonly pong = new PongTable();
   private readonly raycaster = new THREE.Raycaster();
   private readonly staticColliders = createStaticColliders();
   private readonly gate = createGateCollider();
@@ -112,7 +110,7 @@ class ThirdPersonGame {
     for (const root of this.world.cameraBlockers) {
       root.traverse(node => { if (node instanceof THREE.Mesh) this.blockers.push(node); });
     }
-    this.scene.add(this.player, this.pong.root);
+    this.scene.add(this.player);
     const spawn = this.safeSpawn(this.progress.player ?? this.defaultSpawn());
     this.player.position.set(spawn.x, 0, spawn.z);
     this.playerYaw = spawn.yaw;
@@ -206,6 +204,7 @@ class ThirdPersonGame {
   debugSnapshot(): Record<string, unknown> {
     return {
       started: this.started,
+      activity: this.ui.arcade.state,
       modalOpen: this.modalOpen,
       objective: currentObjective(this.progress).id,
       objectiveTarget: currentObjective(this.progress).targetId,
@@ -272,14 +271,11 @@ class ThirdPersonGame {
   private loop(time: number): void {
     this.frame = requestAnimationFrame((next) => this.loop(next));
     if (document.hidden) return;
-    const view = this.ui.throwView;
-    if (view) {
+    if (this.ui.arcade.draw(time,this.renderer,this.camera.aspect,this.reducedMotion)) {
       this.lastTime = time;
-      this.pong.update(this.camera.aspect, view.aim, view.strength, view.time);
-      this.renderer.render(this.scene, this.pong.camera);
+      this.needsRender = true;
       return;
     }
-    this.pong.root.visible = false;
     if (!this.needsRender && this.modalOpen &&
       (this.started || this.reducedMotion || time - this.lastTime < 50)) return;
     this.needsRender = false;
@@ -592,17 +588,13 @@ class ThirdPersonGame {
 
   private handleActivity(interaction: ThirdPersonInteraction): void {
     const previous = this.progress.activityResults[interaction.id];
-    this.ui.showActivity(interaction.id, interaction.label, previous?.best ?? 0, (score) => {
-      const result = recordActivity(this.progress, interaction.id, score);
+    this.ui.showActivity(interaction.id, previous?.best ?? 0, (score) => {
+      recordActivity(this.progress, interaction.id, score);
       const success = score >= 58;
       const baseId = baseActivityId(interaction.id);
       if (baseId) this.store.recordActivity(baseId, success, score >= 86 ? 'perfect' : success ? 'solid' : 'failed', score);
       else this.store.advanceMinutes(8);
       saveProgress(localStorage, this.progress);
-      this.ui.showToast(
-        success ? `${interaction.label}: ${score} Punkte. Bestwert ${Math.round(result.best)}.` : `${interaction.label}: ${score} Punkte. Noch einmal geht immer.`,
-        success ? 'good' : 'warn',
-      );
       this.setObjectiveTarget();
     });
   }
@@ -616,7 +608,7 @@ class ThirdPersonGame {
 
   private setObjectiveTarget(): void {
     const objective = currentObjective(this.progress);
-    this.world.setActiveTarget(objective.targetId);
+    this.world.setActiveTarget(objective.targetId, this.progress.activityResults);
     const radius = THIRD_PERSON_INTERACTIONS.find(t => t.id === objective.targetId)?.radius;
     this.navigation.setTarget(this.world.interactionTargetPosition(objective.targetId), interactionRange(radius), !isGateOpen(this.progress));
     this.trailUntil = 0;

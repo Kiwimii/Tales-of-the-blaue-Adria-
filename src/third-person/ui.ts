@@ -7,7 +7,8 @@ import {
   AERIAL_FENCE_SEGMENTS,
   type PlanPoint,
 } from '../game/aerialCampgroundPlan';
-import { throwResult } from './pong';
+import { Arcade } from './games/arcade';
+import type { GameId } from './games/round';
 import { ITEMS } from '../game/content';
 import type { GameSnapshot } from '../game/types';
 import type { Point2 } from './collision';
@@ -65,31 +66,9 @@ export class ThirdPersonUi {
   private readonly dialogTitle: HTMLElement;
   private readonly dialogText: HTMLElement;
   private readonly dialogChoices: HTMLElement;
-  private readonly activity: HTMLElement;
-  private readonly activityTitle: HTMLElement;
-  private readonly activityText: HTMLElement;
-  private readonly activityNeedle: HTMLElement;
-  private readonly activityResult: HTMLElement;
-  private readonly activityButton: HTMLButtonElement;
+  readonly arcade: Arcade;
   private readonly menu: HTMLElement;
   private toastTimer = 0;
-  private activityFrame = 0;
-  private activityValue = 0;
-  private pongAim: number | null = null;
-  private launchTime = 0;
-
-  get throwView() {
-    if (this.activity.hidden || this.activity.dataset.game !== 'beerPong') return null;
-    return {
-      aim: this.pongAim ?? this.activityValue,
-      strength: this.pongAim === null ? .5 : this.activityValue,
-      time: this.launchTime ? (performance.now() - this.launchTime) / 1000 : -1,
-    };
-  }
-  private activityDirection = 1;
-  private activityRunning = false;
-  private activityFinished: ((score: number) => void) | null = null;
-
   constructor(root: HTMLElement, private readonly events: UiEvents) {
     root.innerHTML = shell();
     this.canvas = required(root, '#third-person-canvas', HTMLCanvasElement);
@@ -122,12 +101,14 @@ export class ThirdPersonUi {
     this.dialogTitle = required(root, '#dialog-title', HTMLElement);
     this.dialogText = required(root, '#dialog-text', HTMLElement);
     this.dialogChoices = required(root, '#dialog-choices', HTMLElement);
-    this.activity = required(root, '#activity-overlay', HTMLElement);
-    this.activityTitle = required(root, '#activity-title', HTMLElement);
-    this.activityText = required(root, '#activity-text', HTMLElement);
-    this.activityNeedle = required(root, '#activity-needle', HTMLElement);
-    this.activityResult = required(root, '#activity-result', HTMLElement);
-    this.activityButton = required(root, '#activity-action', HTMLButtonElement);
+    this.arcade = new Arcade(required(root,'#activity-overlay',HTMLElement), open => {
+      events.modalChange(open || this.isModalOpen);
+      if(!open && !this.isModalOpen) this.canvas.focus();
+    });
+    for(const id of ['#start-games','#menu-games']) {
+      const button = required(root,id,HTMLButtonElement);
+      button.addEventListener('click',()=>this.arcade.training(button));
+    }
     this.menu = required(root, '#menu-overlay', HTMLElement);
     this.meters = Object.fromEntries(
       ['energy', 'thirst', 'bladder', 'alcohol'].map((id) => [id, required(root, `[data-meter="${id}"]`, HTMLElement)]),
@@ -140,11 +121,6 @@ export class ThirdPersonUi {
     required(root, '#menu-resume', HTMLButtonElement).addEventListener('click', () => this.hideMenu());
     required(root, '#menu-reset', HTMLButtonElement).addEventListener('click', events.reset);
     required(root, '#dialog-close', HTMLButtonElement).addEventListener('click', () => this.hideDialog());
-    required(root, '#activity-close', HTMLButtonElement).addEventListener('click', () => this.finishActivity());
-    this.activityButton.addEventListener('click', () => {
-      if (this.activityButton.dataset.mode === 'close') this.finishActivity();
-      else this.stopActivity();
-    });
     this.minimap.addEventListener('click', () => this.toggleMap());
     required(root, '#cycle-action', HTMLButtonElement).addEventListener('click', events.cycle);
     required(root, '#face-objective', HTMLButtonElement).addEventListener('click', events.face);
@@ -160,7 +136,7 @@ export class ThirdPersonUi {
   }
 
   get isModalOpen(): boolean {
-    return !this.dialog.hidden || !this.activity.hidden || !this.menu.hidden || !this.startOverlay.hidden;
+    return !this.dialog.hidden || this.arcade.openNow || !this.menu.hidden || !this.startOverlay.hidden;
   }
 
   toggleMap(): void {
@@ -168,9 +144,9 @@ export class ThirdPersonUi {
   }
 
   handleEscape(): boolean {
+    if (this.arcade.openNow) { this.arcade.close(); return true; }
     if (!this.dialog.hidden) { this.hideDialog(); return true; }
     if (!this.menu.hidden) { this.hideMenu(); return true; }
-    if (!this.activity.hidden) { this.finishActivity(); return true; }
     return false;
   }
 
@@ -192,6 +168,7 @@ export class ThirdPersonUi {
   }
 
   updateHud(snapshot: GameSnapshot, progress: ThirdPersonProgress, objective: QuestObjective): void {
+    this.arcade.records=progress.activityResults;
     const mapKey = progress.metFriends.join(',');
     if (this.terrain.dataset.friends !== mapKey) {
       this.drawTerrain(progress);
@@ -275,27 +252,8 @@ export class ThirdPersonUi {
     this.canvas.focus();
   }
 
-  showActivity(id: string, label: string, best: number, onFinished: (score: number) => void): void {
-    this.activity.dataset.game = id;
-    this.launchTime = 0;
-    this.pongAim = null;
-    const copy = activityCopy(id);
-    this.activityTitle.textContent = label;
-    this.activityText.textContent = copy;
-    this.activityResult.textContent = best > 0 ? `Bisheriger Bestwert: ${Math.round(best)}` : 'Noch kein gewerteter Versuch.';
-    this.activityResult.dataset.tone = 'neutral';
-    this.activityButton.textContent = 'RUNDE STARTEN';
-    this.activityButton.dataset.mode = 'play';
-    delete this.activityButton.dataset.score;
-    this.activityButton.disabled = false;
-    this.activityValue = 0;
-    this.activityDirection = 1;
-    this.activityRunning = false;
-    this.activityFinished = onFinished;
-    this.activityNeedle.style.left = '0%';
-    this.activity.hidden = false;
-    this.events.modalChange(true);
-    window.setTimeout(() => this.activityButton.focus(), 0);
+  showActivity(id:string,best:number,onFinished:(score:number)=>void):void {
+    this.arcade.open(id as GameId,best,onFinished);
   }
 
   updateMinimap(player: { x: number; z: number }, yaw: number, target: Point2 | null, route: Point2[], reachable: boolean): void {
@@ -316,12 +274,18 @@ export class ThirdPersonUi {
       for (const point of THIRD_PERSON_INTERACTIONS) {
         if (point.kind !== 'minigame') continue;
         const pos = map(point);
-        context.fillStyle='#73eed4';
+        const won=this.arcade.records[point.id]?.completed;
+        context.fillStyle=won?'#ffdc76':'#73eed4';
         context.strokeStyle='#104340';
         context.beginPath();
-        context.arc(pos.x,pos.y,3.8,0,Math.PI*2);
+        context.arc(pos.x,pos.y,won?5:3.8,0,Math.PI*2);
         context.fill();
         context.stroke();
+        if(won){
+          context.beginPath();
+          context.moveTo(pos.x-2.7,pos.y);context.lineTo(pos.x-.6,pos.y+2);
+          context.lineTo(pos.x+2.7,pos.y-2.1);context.stroke();
+        }
       }
     }
     this.drawRoute(context, map, player, yaw, target, route);
@@ -472,86 +436,6 @@ export class ThirdPersonUi {
     });
   }
 
-  private startActivity(): void {
-    this.activityRunning = true;
-    this.activityValue = Math.random() * 0.22;
-    this.activityDirection = 1;
-    this.activityButton.textContent = this.throwView ? (this.pongAim === null ? 'RICHTUNG FIXIEREN' : 'WERFEN') : 'JETZT STOPPEN';
-    let previous = performance.now();
-    const tick = (time: number): void => {
-      if (!this.activityRunning) return;
-      const delta = Math.min(0.05, (time - previous) / 1000);
-      previous = time;
-      this.activityValue += this.activityDirection * delta * 0.92;
-      if (this.activityValue >= 1) { this.activityValue = 1; this.activityDirection = -1; }
-      if (this.activityValue <= 0) { this.activityValue = 0; this.activityDirection = 1; }
-      this.activityNeedle.style.left = this.activityValue * 100 + '%';
-      this.activityFrame = requestAnimationFrame(tick);
-    };
-    this.activityFrame = requestAnimationFrame(tick);
-  }
-
-  private stopActivity(): void {
-    if (!this.activityRunning) {
-      this.startActivity();
-      return;
-    }
-    this.activityRunning = false;
-    cancelAnimationFrame(this.activityFrame);
-    if (this.throwView && this.pongAim === null) {
-      this.pongAim = this.activityValue;
-      this.activityText.textContent = 'Jetzt die Wurfstärke wählen. Der Ring zeigt den Landepunkt.';
-      this.startActivity();
-      return;
-    }
-    const distance = Math.abs(this.activityValue - 0.5);
-    const score = this.throwView ? throwResult(this.pongAim!, this.activityValue).score : Math.round(Math.max(0, 100 - distance * 205));
-    if (this.throwView) {
-      this.launchTime = performance.now();
-      this.activityButton.dataset.mode = 'flight';
-      this.activityButton.disabled = true;
-      this.activityButton.textContent = 'BALL UNTERWEGS';
-      const landed = () => {
-        if (!this.throwView) return;
-        if (performance.now() - this.launchTime < 1100) {
-          this.activityFrame = requestAnimationFrame(landed);
-          return;
-        }
-        this.activityButton.disabled = false;
-        this.showScore(score);
-        this.activityButton.focus();
-      };
-      this.activityFrame = requestAnimationFrame(landed);
-    } else this.showScore(score);
-  }
-
-  private showScore(score: number): void {
-    const success = score >= 58;
-    if (this.throwView) this.activityText.textContent = success ? 'Versenkt! Der Becher wird grün.' : 'Knapp daneben. Ziele mit dem Ring auf die Bechermitte.';
-    this.activityResult.textContent = success
-      ? `${score} Punkte · ${score >= 86 ? 'Perfektes Timing.' : 'Saubere Runde.'}`
-      : `${score} Punkte · Der Campingplatz hat schon Schlimmeres gesehen.`;
-    this.activityResult.dataset.tone = success ? 'good' : 'warn';
-    this.activityButton.textContent = 'ZURÜCK IN DIE WELT';
-    this.activityButton.dataset.mode = 'close';
-    this.activityButton.dataset.score = String(score);
-  }
-
-  private finishActivity(): void {
-    const report = this.activityButton.dataset.mode === 'close' || this.activityButton.dataset.mode === 'flight';
-    const score = this.activityButton.dataset.mode === 'flight'
-      ? throwResult(this.pongAim!, this.activityValue).score : Number(this.activityButton.dataset.score ?? 0);
-    cancelAnimationFrame(this.activityFrame);
-    this.activityRunning = false;
-    this.activityButton.dataset.mode = 'play';
-    delete this.activityButton.dataset.score;
-    const finished = this.activityFinished;
-    this.activityFinished = null;
-    this.activity.hidden = true;
-    this.events.modalChange(this.isModalOpen);
-    if (report) finished?.(score);
-    this.canvas.focus();
-  }
 }
 
 function shell(): string {
@@ -607,7 +491,7 @@ function shell(): string {
           <h2><span>Tales of the</span>Blaue Adria</h2>
           <p id="start-copy"></p>
           <button id="start-3d" class="primary" type="button">Wochenende starten</button>
-          <div class="start-links"><button id="start-reset" type="button" hidden>Von vorn beginnen</button></div>
+          <div class="start-links"><button id="start-games" type="button">Minispiele</button><button id="start-reset" type="button" hidden>Von vorn beginnen</button></div>
         </article>
       </section>
 
@@ -621,25 +505,16 @@ function shell(): string {
         </article>
       </section>
 
-      <section id="activity-overlay" class="modal-backdrop" role="dialog" aria-modal="true" hidden>
-        <article class="activity-panel">
-          <button id="activity-close" class="modal-close" type="button" aria-label="Aktivität schließen">×</button>
-          <p class="eyebrow">PLATZRUNDE</p>
-          <h2 id="activity-title">Aktivität</h2>
-          <p id="activity-text" class="dialog-copy">Stoppe im goldenen Bereich.</p>
-          <div class="timing-track"><span class="target-zone"></span><i id="activity-needle"></i></div>
-          <p id="activity-result" class="activity-result">Noch kein Versuch.</p>
-          <button id="activity-action" class="primary" type="button">RUNDE STARTEN</button>
-        </article>
-      </section>
+      <section id="activity-overlay" role="dialog" aria-modal="true" aria-label="Minispiele" hidden></section>
 
       <section id="menu-overlay" class="modal-backdrop" role="dialog" aria-modal="true" hidden>
         <article class="menu-panel">
           <p class="eyebrow">PAUSE</p>
           <h2>Am See bleibt die Zeit stehen.</h2>
           <p>Dein Fortschritt wird auf diesem Gerät gespeichert.</p>
-          <div class="guide">Gehe zum goldenen Pfeil. Tippe auf die Entfernung oder drücke F, um den Weg einzublenden. Auf der Karte sind Spiele türkis markiert.</div>
+          <div class="guide">Gehe zum goldenen Pfeil. Tippe auf die Entfernung oder drücke F, um den Weg einzublenden. Türkis markiert offene Spiele. Ein goldener Haken zeigt gewonnene Stationen.</div>
           <button id="menu-resume" class="primary" type="button">Weiterspielen</button>
+          <button id="menu-games" type="button">Minispiele trainieren</button>
           <label>Grafik beim Neuladen
             <select id="quality"><option value="auto">Automatisch</option><option value="high">Hohe Qualität</option><option value="low">Sparsam</option></select>
           </label>
@@ -660,18 +535,6 @@ function setMeter(root: HTMLElement, value: number, label: string, inverse = fal
   if (fill) fill.style.width = `${normalized}%`;
   if (output) output.textContent = label;
   root.dataset.warning = String(inverse ? normalized >= 72 : normalized <= 28);
-}
-
-function activityCopy(id: string): string {
-  const copy: Record<string, string> = {
-    flipCup: 'Stoppe den Marker im goldenen Bereich. Das simuliert den entscheidenden Becherflip der Trainingsrunde.',
-    beerPong: 'Fixiere zuerst die Richtung, dann wirf mit der passenden Stärke. Ziele auf die Mitte.',
-    flunkyball: 'Treffen, trinken, STOPP hören. Stopp den Zeiger möglichst mittig.',
-    maslHole: 'Masls Regel ist simpel, bis Masl sie erklärt. Triff den goldenen Moment.',
-    hedge: 'Warte auf das kurze sichere Fenster zwischen Gundulas und Ulis Kontrollblicken.',
-    ronnyBattle: 'Unterbrich Ronnys Vortrag genau dann, wenn selbst er Luft holen muss.',
-  };
-  return copy[id] ?? 'Stoppe den Marker möglichst genau im goldenen Bereich.';
 }
 
 function required<T extends Element>(root: ParentNode, selector: string, constructor: { new(...args: never[]): T }): T {

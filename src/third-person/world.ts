@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { batchScenery, buildHorizon, campsiteGround } from './landscape';
 import type { Point2 } from './collision';
 import { campingEquipment, laidCable } from './equipment';
+import { games, type GameId } from './games/round';
 import type { ThirdPersonProgress } from './progression';
 import { camper } from './camper';
 import {
@@ -84,9 +85,9 @@ export class AdriaWorld3D {
       const distance = Math.hypot(this.labelPoint.x-player.x,this.labelPoint.z-player.z);
       const active = label.parent?.name === 'npc:' + this.activeTargetId || label.parent?.name === 'quest-prop:' + this.activeTargetId;
       const gear = label.parent?.name.startsWith('quest-prop:');
-      const limit = label.parent?.userData.atFire ? 1.65 : 6.4;
+      const limit = label.parent?.userData.atFire ? 1.65 : label.parent?.userData.kind==='minigame' ? 3.8 : 6.4;
       label.visible = playing && (active || (!gear && distance < limit));
-      label.material.opacity = active ? 1 : Math.min(1, Math.max(0, (6.4-distance)*.55));
+      label.material.opacity = active ? 1 : Math.min(1, Math.max(0, (limit-distance)*(limit<4?2.4:.55)));
     }
     for (const animate of this.animated) animate(time, delta);
     if (this.targetBeacon.visible) {
@@ -113,7 +114,7 @@ export class AdriaWorld3D {
     if(count) this.trail.instanceMatrix.needsUpdate = true;
   }
 
-  setActiveTarget(id: string | null): void {
+  setActiveTarget(id: string | null, results: ThirdPersonProgress['activityResults']): void {
     this.activeTargetId = id;
     const interaction = id ? this.interactionById.get(id) : undefined;
     const npc = id ? this.npcObjects.get(id) : undefined;
@@ -129,7 +130,10 @@ export class AdriaWorld3D {
       if (!(ring?.material instanceof THREE.MeshBasicMaterial)) continue;
       const active = interactionId === id;
       ring.material.opacity = active ? 0.95 : (group.userData.kind === 'minigame' ? 0.42 : 0.18);
-      ring.material.color.setHex(active ? 0xffd96f : group.userData.kind === 'minigame' ? 0x65d6c4 : 0xb6aa79);
+      const won=results[interactionId]?.completed ?? false;
+      ring.material.color.setHex(active||won ? 0xffd96f : group.userData.kind === 'minigame' ? 0x65d6c4 : 0xb6aa79);
+      const sign=group.userData.sign as THREE.Sprite|undefined;
+      if(sign) sign.material.color.setHex(won?0xffdb73:0x79f4d0);
       group.visible = active || group.userData.kind === 'minigame' || group.userData.kind === 'service';
     }
   }
@@ -526,9 +530,10 @@ export class AdriaWorld3D {
       this.root.add(group);
       this.interactionObjects.set(interaction.id, group);
       if (interaction.kind === 'minigame') {
-        const icon = createTextSprite('★', '#0b2524', '#68d6c5', 72);
-        icon.position.y = 0.72;
-        icon.scale.set(0.34, 0.34, 1);
+        const icon = createTextSprite(games[interaction.id as GameId][0], '#ffffff', 'rgba(5,32,34,.91)', 49);
+        icon.position.y=interaction.id==='flipCup'||interaction.id==='beerPong'?1.22:.86;
+        icon.scale.set(1.63,.357,1);
+        group.userData.sign=icon;
         group.add(icon);
       }
     }
@@ -876,7 +881,7 @@ function createTextSprite(text: string, color: string, background: string, fontS
   lines.forEach((line, index) => {
     context.font = `${index === 0 ? 700 : 600} ${index === 0 ? fontSize : Math.round(fontSize * 0.64)}px system-ui, sans-serif`;
     context.fillStyle = index === 0 ? color : '#bed4c6';
-    context.fillText(line, canvas.width / 2, lines.length === 1 ? canvas.height / 2 : 56 + index * 56);
+    context.fillText(line, canvas.width / 2, lines.length === 1 ? canvas.height / 2 : 56 + index * 56,canvas.width-45);
   });
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;

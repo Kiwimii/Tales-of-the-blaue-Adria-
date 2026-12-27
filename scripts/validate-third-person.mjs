@@ -30,7 +30,10 @@ for (const marker of [
   'WOCHENENDE AM SEE',
   'Kofferraum öffnen',
   'Die Schranke hat zwei Namen',
-  'RUNDE STARTEN',
+  'Runde starten',
+  'Ronnys Frustduell',
+  'Masls Kugelbahn',
+  'tales-adria-3d-training-v1',
   'mobile-joystick',
   'WIEDERSEHEN',
 ]) assert(javascript.includes(marker), `Missing third-person runtime marker: ${marker}`);

@@ -63,6 +63,17 @@ try {
     assert(initial.startVisible, 'Start overlay must be visible before beginning.');
     assert(!initial.legacySaveTouched, 'Third-person bootstrap must not write the 2D save key.');
 
+    await evaluate(session, `document.querySelector('#start-games').click()`);
+    for (const id of ['flipCup','beerPong','flunkyball','ronnyBattle','maslHole','hedge']) {
+      await evaluate(session, `document.querySelector('[data-station="${id}"]').click()`);
+      await waitFor(session, `window.__talesThirdPerson.snapshot().activity`, 6000, state => state?.id === id && state.phase === 'ready');
+      await evaluate(session, `document.querySelector('#activity-action').click()`);
+      await waitFor(session, `window.__talesThirdPerson.snapshot().activity`, 6000, state => state?.id === id && state.phase !== 'ready');
+      await evaluate(session, `document.querySelector('#activity-close').click()`);
+    }
+    await evaluate(session, `document.querySelector('#activity-close').click()`);
+    const afterPractice = await evaluate(session, `window.__talesThirdPerson.snapshot()`);
+    assert(afterPractice.startVisible && !afterPractice.started && !afterPractice.progressSaved && !afterPractice.contextLost, 'Training must preserve the campaign and return to the title.');
     await evaluate(session, `window.__talesThirdPerson.start()`);
     await waitFor(session, `window.__talesThirdPerson.snapshot()`, 5000, (state) => state.started && !state.modalOpen);
     const screenshot = await session.command('Page.captureScreenshot', { format: 'png' });
@@ -93,7 +104,7 @@ try {
     assert(saved.progressSaved && saved.gameSaved && !saved.legacySaveTouched, `Separated saves are incomplete: ${JSON.stringify(saved)}`);
     const runtimeErrors = stderr.split('\n').filter((line) => /uncaught|referenceerror|typeerror|syntaxerror/i.test(line));
     if (runtimeErrors.length) throw new Error(`Third-person browser runtime exception detected:\n${runtimeErrors.join('\n')}`);
-    console.log('Third-person browser smoke passed: WebGL rendered, start flow worked, three arrival objectives advanced, the gate opened, keyboard movement worked and saves stayed isolated.');
+    console.log('Third-person browser smoke passed: WebGL rendered, six practice games opened, start flow worked, three arrival objectives advanced, the gate opened, keyboard movement worked and saves stayed isolated.');
   } finally {
     session.close();
   }

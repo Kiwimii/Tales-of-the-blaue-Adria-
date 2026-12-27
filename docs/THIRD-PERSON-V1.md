@@ -7,8 +7,10 @@ Der Haupteinstieg und die früheren Varianten führen nach /third-person/. Die b
 - worldModel.ts übernimmt die Kartenkoordinaten, setzt einzelne 3D-Requisiten abseits der Wege und leitet Kollisionsflächen ab.
 - navigation.ts berechnet die erreichbaren Standorte rund um das Ziel und sucht rückwärts bis zu den begehbaren Zellen. Die Wegpunkte werden nur bei ausreichendem Platz für den Spieler zusammengefasst.
 - landscape.ts fasst starre Geometrie in räumlichen Gruppen zusammen. Die Kamera prüft weiterhin die ursprünglichen Hindernisse. camper.ts gruppiert Körper und Gliedmaßen separat, damit Schultern und Hüften beweglich bleiben.
-- world.ts und equipment.ts zeigen Ankunft, Lager und Tageslicht. pong.ts berechnet die Flugbahn des Balls und den Abstand zur Bechermitte. Die übrigen fünf Stationen sind kurze Timing-Spiele.
+- world.ts und equipment.ts zeigen Ankunft, Lager und Tageslicht. pong.ts berechnet die Flugbahn des Balls und den Abstand zur Bechermitte. Unter `src/third-person/games/` trennt round.ts Regeln und Wertung von den 3D-Szenen in arena.ts und set.ts. arcade.ts verwaltet Eingaben, Pausen, Ergebnis und Trainingsrekorde. Die Szenen teilen sich den WebGL-Renderer der Spielwelt und geben ihre Ressourcen beim Verlassen frei.
 - progression.ts verwaltet neun Ankunftsschritte, fünf Begegnungen, Lagerfeuer, Bestwerte und Siegerehrung.
+
+Die Trainingsauswahl verwendet den eigenen Schlüssel tales-adria-3d-training-v1. Nur abgeschlossene Versuche an den Stationen in der Welt aktualisieren die Kampagne. Die Regeln, Fehlversuche, Punktgrenzen und Bewegungsabläufe prüft tests/third-person-minigames.test.ts.
 
 ## Kontrolle
 

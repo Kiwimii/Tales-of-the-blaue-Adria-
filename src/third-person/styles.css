@@ -96,10 +96,10 @@ button { color: inherit; }
 .toast[data-tone="warn"] { border-color: rgba(230, 154, 93, .6); }
 
 .modal-backdrop { position: absolute; z-index: 100; inset: 0; display: grid; place-items: center; padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); background: rgba(5, 13, 9, .66); backdrop-filter: blur(9px); overflow: auto; touch-action: pan-y; }
-.start-panel, .dialog-panel, .activity-panel, .menu-panel { position: relative; width: min(620px, 100%); max-height: 92vh; overflow: auto; padding: clamp(24px, 5vw, 48px); border: 1px solid rgba(255,236,179,.22); border-radius: 23px; background: radial-gradient(circle at 75% 0%, rgba(76,122,86,.22), transparent 45%), var(--panel-strong); box-shadow: 0 30px 100px rgba(0,0,0,.46), inset 0 1px rgba(255,255,255,.08); }
+.start-panel, .dialog-panel, .menu-panel { position: relative; width: min(620px, 100%); max-height: 92vh; overflow: auto; padding: clamp(24px, 5vw, 48px); border: 1px solid rgba(255,236,179,.22); border-radius: 23px; background: radial-gradient(circle at 75% 0%, rgba(76,122,86,.22), transparent 45%), var(--panel-strong); box-shadow: 0 30px 100px rgba(0,0,0,.46), inset 0 1px rgba(255,255,255,.08); }
 .start-panel::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px; border-radius: 23px 23px 0 0; background: linear-gradient(90deg, #3d886e, var(--gold), #3d886e); }
 .eyebrow { margin: 0 0 8px; color: var(--gold); font-size: 10px; font-weight: 900; letter-spacing: .18em; }
-.start-panel h2, .dialog-panel h2, .activity-panel h2, .menu-panel h2 { margin: 0 0 12px; color: var(--cream); font-family: Georgia, serif; font-size: clamp(29px, 5vw, 47px); line-height: 1.04; }
+.start-panel h2, .dialog-panel h2, .menu-panel h2 { margin: 0 0 12px; color: var(--cream); font-family: Georgia, serif; font-size: clamp(29px, 5vw, 47px); line-height: 1.04; }
 .start-panel > p:not(.eyebrow), .dialog-copy, .menu-panel > p { color: #cad9d0; font-size: 14px; line-height: 1.65; }
 .start-panel ul { display: grid; gap: 8px; margin: 22px 0; padding: 0; list-style: none; color: #e4e9df; font-size: 13px; }
 .start-panel li::before { content: "◆"; margin-right: 9px; color: var(--mint); }
@@ -110,8 +110,8 @@ button { color: inherit; }
 .start-links a, .start-links button, .menu-link, .danger-link { border: 0; background: none; color: #b9cec1; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 11px; }
 .start-links button, .danger-link { color: #e6a18f; }
 .modal-close { position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; border: 1px solid rgba(255,255,255,.15); border-radius: 50%; background: rgba(255,255,255,.06); color: var(--cream); font-size: 24px; cursor: pointer; }
-.dialog-panel, .activity-panel { width: min(680px, 100%); }
-.dialog-panel h2, .activity-panel h2 { font-size: clamp(27px, 4vw, 40px); }
+.dialog-panel { width: min(680px, 100%); }
+.dialog-panel h2 { font-size: clamp(27px, 4vw, 40px); }
 .dialog-choices { display: grid; gap: 9px; margin-top: 24px; }
 .dialog-choice { display: grid; gap: 4px; width: 100%; min-height: 56px; padding: 12px 15px; border: 1px solid rgba(255,255,255,.13); border-radius: 13px; background: rgba(255,255,255,.055); text-align: left; cursor: pointer; }
 .dialog-choice strong { color: var(--cream); font-size: 13px; }
@@ -119,13 +119,7 @@ button { color: inherit; }
 .dialog-choice.primary { border-color: rgba(241,202,100,.45); background: rgba(214,166,57,.12); box-shadow: none; }
 .dialog-choice.danger { border-color: rgba(222,111,89,.5); }
 .dialog-choice:hover, .dialog-choice:focus-visible { background: rgba(255,255,255,.11); outline: 2px solid var(--gold); outline-offset: 2px; }
-.timing-track { position: relative; height: 44px; margin: 28px 0 18px; border: 1px solid rgba(255,255,255,.17); border-radius: 999px; background: linear-gradient(90deg, #8f473e, #b8803e 25%, #668e68 42%, #668e68 58%, #b8803e 75%, #8f473e); overflow: hidden; }
-.timing-track .target-zone { position: absolute; left: 29.2683%; top: 0; bottom: 0; width: 41.4634%; border-left: 2px solid rgba(255,239,169,.8); border-right: 2px solid rgba(255,239,169,.8); background: rgba(255,224,112,.18); }
-.timing-track i { position: absolute; left: 0; transform: translateX(-50%); top: 3px; width: 10px; height: 36px; border-radius: 999px; background: #fff8d6; box-shadow: 0 0 16px rgba(255,239,156,.9); will-change: transform; }
-.activity-result { min-height: 22px; color: #c8d5cd; text-align: center; font-size: 13px; font-weight: 750; }
-.activity-result[data-tone="good"] { color: var(--mint); }
-.activity-result[data-tone="warn"] { color: #e8a16d; }
-.activity-panel .primary, .menu-panel .primary { width: 100%; margin-top: 10px; }
+.menu-panel .primary { width:100%; margin-top:10px; }
 .menu-panel { display: grid; gap: 12px; width: min(500px, 100%); text-align: center; }
 .menu-panel h2 { font-size: clamp(28px, 4vw, 40px); }
 .menu-link, .danger-link { display: block; padding: 8px; }
@@ -162,7 +156,7 @@ button { color: inherit; }
   .mobile-joystick { width: 112px; height: 112px; }
   .mobile-action { width: 94px; }
   .mobile-sprint { right: max(119px, calc(env(safe-area-inset-right) + 109px)); width: 56px; height: 56px; }
-  .start-panel, .dialog-panel, .activity-panel, .menu-panel { border-radius: 18px; padding: 24px 18px; }
+  .start-panel, .dialog-panel, .menu-panel { border-radius: 18px; padding: 24px 18px; }
 }
 
 @media (max-height: 560px) and (orientation: landscape) {
@@ -224,25 +218,6 @@ button { color: inherit; }
   .start-links { margin:0; }
   .start-overlay { padding-block:4px; }
   #start-copy { margin:12px 0; }
-}
-
-/* The throwing table uses the same WebGL context and lakeside scene. */
-.third-person-shell:has(#activity-overlay[data-game="beerPong"]:not([hidden])) > :is(header,aside,.interaction-prompt,.desktop-help,.mobile-controls,.mobile-look-zone,#cycle-action,.toast) { display:none; }
-#activity-overlay[data-game="beerPong"] { align-items:end; padding:10px 10px max(12px,env(safe-area-inset-bottom)); backdrop-filter:none; background:linear-gradient(transparent 62%,#091e22ac); }
-[data-game="beerPong"] .activity-panel { width:min(540px,100%); padding:14px 20px; border-radius:18px; }
-[data-game="beerPong"] .eyebrow { display:none; }
-[data-game="beerPong"] .activity-panel h2 { font-size:20px; padding-right:42px; margin-bottom:5px; }
-[data-game="beerPong"] .dialog-copy { margin:0; font-size:13px; padding-right:30px; }
-[data-game="beerPong"] .timing-track { margin:12px 0 6px; height:26px; }
-[data-game="beerPong"] .timing-track i { height:18px; }
-[data-game="beerPong"] .target-zone { left:39.5%; width:21%; }
-[data-game="beerPong"] .activity-result { margin:4px 0 0; min-height:16px; }
-@media (max-height:580px) {
-  [data-game="beerPong"] .activity-panel { padding:7px 10px; display:grid; grid-template-columns:1fr auto; align-items:center; gap:4px 14px; }
-  [data-game="beerPong"] :is(.dialog-copy,#activity-title) { display:none; }
-  [data-game="beerPong"] .timing-track { margin:0; }
-  [data-game="beerPong"] #activity-action { margin:0 40px 0 0; grid-column:2; grid-row:1 / span 2; font-size:11px; }
-  [data-game="beerPong"] .modal-close { top:10px; right:6px; }
 }
 
 .guide { font-size:14px; line-height:1.55; color:#b5cfc2; }
