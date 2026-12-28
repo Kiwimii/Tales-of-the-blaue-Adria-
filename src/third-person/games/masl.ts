@@ -1,3 +1,4 @@
+import { animateFace } from '../camper';
 import * as T from 'three';
 import { THIRD_PERSON_CHARACTER_BY_ID } from '../content';
 import { batchScenery } from '../landscape';
@@ -149,6 +150,7 @@ export function maslScene(g:T.Group,reduced:boolean){
   fill.position.set(.72,2.13,1.5);g.add(fill);
   return (r:Round)=>{
     const t=reduced?0:r.clock;
+    animateFace(masl,t);
     const pulling=r.phase==='draw'&&r.held;
     const feedback=r.phase==='feedback';
     const pull=pulling&&r.aligned?1:feedback&&r.hit?Math.max(0,1-r.elapsed*3):0;

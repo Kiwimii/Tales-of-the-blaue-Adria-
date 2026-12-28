@@ -60,6 +60,9 @@ export class Arcade {
           <div class="arc-record"><small>BESTWERT</small><b id="arc-best"></b></div>
         </header>
         <div class="arc-guards" hidden><span id="arc-olli">Olli</span><span id="arc-gundula">Gundula</span></div>
+        <div id="arc-target" hidden aria-hidden="true"><span id="arc-target-tag"></span></div>
+        <div id="arc-origin" hidden aria-hidden="true"><span>Start</span></div>
+        <div id="arc-landing" hidden aria-hidden="true"></div>
         <div class="arc-console">
           <div class="arc-message" aria-live="polite">
             <div id="arc-step" class="arc-caption"></div>
@@ -143,8 +146,7 @@ export class Arcade {
     this.labels['arc-icon'].innerHTML=icon(id);
     this.labels['arc-mode'].textContent=(report?'Platzrunde':'Training')+'  /  '+games[id][1];
     this.labels['activity-title'].textContent=games[id][0];
-    this.round=new Round(id);
-    this.restart();
+    this.restart(id);
   }
   close(){
     if(!this.openNow)return;
@@ -162,10 +164,10 @@ export class Arcade {
     this.focusBack?.focus({preventScroll:true});
     this.focusBack=null;
   }
-  private restart(){
-    if(!this.round)return;
+  private restart(id=this.round?.id){
+    if(!id)return;
     this.recordImproved=false;
-    this.round=new Round(this.round.id);
+    this.round=new Round(id);
     this.paused=this.saved=false;
     this.input.reset();
     this.previous=this.lastDraw=0;
@@ -215,6 +217,10 @@ export class Arcade {
       this.sync();
     }
     this.arena.draw(r,renderer,aspect);
+    const target=this.labels['arc-target'];
+    if(!target.hidden)this.arena.placeTarget(r,target,this.labels['arc-landing']);
+    const origin=this.labels['arc-origin'];
+    if(!origin.hidden)this.arena.placeOrigin(r,origin);
     if(r.id==='hedge'){
       this.arena.placeLabels(this.labels['arc-olli'],this.labels['arc-gundula']);
     }
@@ -247,9 +253,15 @@ export class Arcade {
       const text=r.id==='hedge'?'Entleert · '+Math.floor(100*r.relieved)+' %':'Tore · '+r.passed.filter(Boolean).length+' / 3';
       if(progress.textContent!==text)progress.textContent=text;
     }
-    const key=[phase,r.stage,r.aligned,r.touched,r.beam,r.guard,r.patch,r.held,r.tries,this.paused,r.hit,r.bank,r.passed.length,r.id==='hedge'&&r.x<r.spot].join('/');
+    const key=[phase,r.stage,r.correction,r.aligned,r.touched,r.beam,r.guard,r.patch,r.held,r.tries,this.paused,r.hit,r.bank,r.passed.length,r.id==='hedge'&&r.x<r.spot].join('/');
     if(this.lastLayout===key)return;
     this.lastLayout=key;
+    const marked=!this.paused&&(phase==='aim'||phase==='flip'||
+      phase==='ready'&&['beerPong','flunkyball','flipCup'].includes(r.id));
+    this.labels['arc-target'].hidden=!marked;
+    this.labels['arc-origin'].hidden=!marked||r.id!=='flipCup'||r.touched;
+    this.labels['arc-target-tag'].textContent=r.aligned&&r.touched?'✓ Passt':'Ziel';
+    this.labels['arc-landing'].hidden=!marked||!r.touched||r.aligned||phase!=='aim';
     this.root.dataset.phase=phase;
     this.root.dataset.beam=r.beam;
     this.root.dataset.guard=r.guard;
@@ -278,18 +290,18 @@ export class Arcade {
         hint=games[r.id][2];action='Runde starten';break;
       case 'flip':
         label='Flip '+(r.stage+1)+' / 3 · '+(r.aligned?'Im Ring':'Zielring treffen');
-        hint=touch?'Nach oben wischen und seitlich lenken. Die Punkte zeigen die Landung.':'Nach oben ziehen und loslassen. Oder mit Pfeiltasten zielen und mit Leertaste flippen.';
+        hint=touch?(r.aligned?'Jetzt loslassen!':'Wisch vom Becher zum Zielring. Wenn er grün wird, lass los.'):'Nach oben ziehen und loslassen. Oder mit Pfeiltasten zielen und mit Leertaste flippen.';
         action=touch?'':'Flippen';break;
       case 'aim':
         if(r.id==='beerPong'){
           label='Wurf '+(r.stage+1)+' / 3 · '+(r.wind===0?'Windstill':r.wind>0?'Seitenwind →':'← Seitenwind');
-          hint=(r.bank?'Aufsetzer · weniger Wind, +4 Punkte. ':'Direktwurf. ')+(touch?'Visier auf dem Tisch verschieben.':'Mit Maus oder Pfeiltasten zielen.');
-          action='Werfen';
+          if(r.bank)label+=' · Aufsetzer';
         }else{
           label='Flasche treffen · Versuch '+(r.tries+1)+' / 3';
-          hint=(r.tries?'Daneben! ':'')+'Visier auf die Flasche ziehen'+(touch?'.':' oder Pfeiltasten nutzen.');
-          action='Werfen';
         }
+        action='Werfen';
+        hint=r.aligned?'Ziel erfasst. Jetzt werfen!':r.correction||
+          (touch?'Tippe auf ':'Klicke auf ')+(r.id==='beerPong'?'den markierten Becher.':'die markierte Flasche.');
         break;
       case 'flight':label=r.id==='flipCup'?'In der Luft':r.bank?'Aufsetzer':'Wurf';break;
       case 'race':

@@ -178,3 +178,59 @@
 #activity-overlay[data-medal]:not([data-medal=""]) :is(#arc-step,#activity-result) { color:var(--medal); }
 #activity-overlay[data-medal]:not([data-medal=""]) .arc-console { border-color:var(--medal); }
 #activity-overlay[data-medal]:not([data-medal=""]) #arc-step::before { content:'★'; margin-right:6px; }
+
+/* The marker stays on the rim / bottle regardless of display density. */
+#arc-target,#arc-landing {
+  pointer-events:none; position:absolute; transform:translate(-50%,-50%); box-sizing:border-box;
+  border-radius:50%; --mark:#ffda50; border:3px solid var(--mark);
+  box-shadow:0 0 0 2px #122e31,inset 0 0 0 1.5px #122e31,0 3px 15px #16160963;
+}
+#arc-target { min-width:40px; min-height:28px; }
+[data-game=flunkyball] #arc-target { border-radius:45% / 25%; }
+#arc-target-tag {
+  position:absolute; bottom:calc(100% + 15px); left:50%; transform:translateX(-50%);
+  background:var(--ink); color:var(--mark); padding:4px 12px; font-size:clamp(12px,1.3vw,16px);
+  line-height:1.15; font-weight:900; white-space:nowrap; border-radius:12px;
+  border:2px solid var(--mark); box-shadow:0 2px 6px #0e292e70;
+}
+#arc-target-tag::after {
+  content:""; position:absolute; left:50%; top:100%; transform:translateX(-50%);
+  border:7px solid transparent; border-top:10px solid var(--mark);
+  filter:drop-shadow(0 2px 1px #06212d);
+}
+[data-locked=true] #arc-target { --mark:#71ffbc; }
+#arc-landing { width:20px; height:20px; background:#0b2836aa; --mark:white; }
+#arc-landing::before,#arc-landing::after { content:""; position:absolute; background:white;
+  width:10px; height:2px; left:2px; top:6px; }
+#arc-landing::after { transform:rotate(90deg); }
+#activity-overlay[data-phase=aim] #activity-text { font-weight:700; font-size:clamp(14px,1.25vw,17px); }
+#activity-overlay[data-phase=aim][data-locked=true] #activity-text {color:#81efbe;}
+@media (max-height:430px) {
+  #activity-overlay[data-phase=aim] #activity-text { font-size:13px; }
+  #arc-target-tag { bottom:calc(100% + 12px); padding:3px 9px; }
+}
+@media (max-width:660px) and (orientation:portrait) {
+  #activity-overlay:is([data-game=beerPong],[data-game=flipCup]) #arc-progress {
+    position:static; flex-shrink:0; margin-left:auto;
+  }
+  #activity-overlay:is([data-game=beerPong],[data-game=flipCup]) .arc-name small { display:none; }
+  #activity-overlay:is([data-game=beerPong],[data-game=flipCup]) .arc-name h2 { margin:0; white-space:nowrap; }
+}
+@media (max-width:380px) and (orientation:portrait) {
+  #activity-overlay:is([data-game=beerPong],[data-game=flipCup]) #arc-icon { display:none; }
+  #activity-overlay:is([data-game=beerPong],[data-game=flipCup]) .arc-name { padding:9px; }
+  #activity-overlay:is([data-game=beerPong],[data-game=flipCup]) .arc-name h2 { font-size:16px; }
+  #activity-overlay:is([data-game=beerPong],[data-game=flipCup]) .arc-top { gap:3px; right:117px; }
+  #activity-overlay:is([data-game=beerPong],[data-game=flipCup]) #arc-progress { padding:4px; gap:2px; }
+  #activity-overlay[data-phase=aim] .arc-console { gap:9px; padding:11px; }
+}
+#arc-origin {
+  position:absolute; pointer-events:none; transform:translate(-50%,-50%); min-width:40px;
+  aspect-ratio:1; border-radius:50%; border:2px dashed #fff8df;
+  filter:drop-shadow(0 1px 2px #092920);
+}
+#arc-origin span {
+  position:absolute; top:calc(100% + 3px); left:50%; transform:translateX(-50%);
+  font-weight:800; font-size:clamp(11px,1.2vw,15px); line-height:1.15;
+  background:var(--ink); color:#fff8df; border-radius:16px; padding:3px 9px;
+}

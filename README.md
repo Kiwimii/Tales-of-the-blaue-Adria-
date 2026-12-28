@@ -35,9 +35,9 @@ Schon auf dem Startbild kannst du die Kamera durch Ziehen um den Zeltplatz drehe
 
 | Station | So spielst du |
 | --- | --- |
-| Flip Cup | Wische vom Becher nach oben. Strecke und Richtung bestimmen Drehung und Landepunkt. Die Flugbahn wird bei einem Treffer türkis. Mit der Tastatur stellst du den Wurf per Pfeiltasten ein und flippst mit der Leertaste. |
-| Beer Pong | Ziehe das Visier zum goldenen Becher. Achte auf die Windfahne und korrigiere seitlich. Mit „Aufsetzer“ oder B kannst du über die Tischplatte spielen. Bestätige mit „Werfen“ oder der Leertaste. |
-| Flunkyball | Ziele auf das Etikett. Nach dem Treffer lenkst du Jule durch drei Lücken zwischen den Kühlboxen. Ziehe quer über den Strand oder steuere mit A und D. Mindestens zwei Tore zählen für einen Sieg. |
+| Flip Cup | Wische vom Becher mit der Markierung „Start“ zum Zielring. Lass los, sobald der Ring grün wird. Mit der Tastatur stellst du den Wurf per Pfeiltasten ein und flippst mit der Leertaste. |
+| Beer Pong | Tippe auf den markierten Becher. Bei Wind zeigt das weiße Fadenkreuz, wo der Ball landen würde. Ziehe in Pfeilrichtung, bis „✓ Passt“ erscheint. Mit „Aufsetzer“ oder B kannst du über die Tischplatte spielen. Bestätige mit „Werfen“ oder der Leertaste. |
+| Flunkyball | Tippe auf die markierte Flasche. Wird der Rahmen grün, tippe auf „Werfen“. Nach dem Treffer lenkst du Jule durch drei Lücken zwischen den Kühlboxen. Ziehe quer über den Strand oder steuere mit A und D. Mindestens zwei Tore zählen für einen Sieg. |
 | In die Hecke brunsen | Halte auf die goldenen Blätter und lenke den Strahl seitlich zum nächsten Ziel. Lass bei Gelb los, bevor Olli oder Gundula herschaut. Wirst du beim Pinkeln erwischt, ist der Versuch vorbei. |
 | Komm ans Loch | Masl formt mit seinen Händen ein Loch. Der Joint steckt zwischen seinen kleinen Fingern. Halte den Ring und folge seinen Händen. Außerhalb steigt der Hustenreiz. Du kannst einen Zug unterbrechen und wieder aufnehmen. |
 | Ronnys Frustduell | Antworte mit einer der drei Gesprächsoptionen oder den Ziffern 1 bis 3. Deine Entscheidungen beeinflussen Ronnys nächste Behauptung und beide Frustwerte. Nach drei Wortwechseln gewinnt, wer weniger Frust hat. Bei Gleichstand ist die Station noch offen. |

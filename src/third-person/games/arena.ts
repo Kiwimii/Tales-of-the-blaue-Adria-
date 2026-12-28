@@ -11,7 +11,7 @@ const clamp = (x:number) => T.MathUtils.clamp(x,0,1);
 const palette=[0xff7959,0x53cab9,0xf5bd47];
 
 function trajectory(g:T.Group){
-  const trail=new T.InstancedMesh(new T.SphereGeometry(.014,8,6),new T.MeshBasicMaterial({color:cream}),24);
+  const trail=new T.InstancedMesh(new T.SphereGeometry(.011,8,6),new T.MeshBasicMaterial({color:cream}),24);
   const m=new T.Matrix4();trail.frustumCulled=false;g.add(trail);
   return (visible:boolean,lock:boolean,point:(u:number)=>{x:number;y:number;z:number})=>{
     trail.visible=visible;
@@ -38,6 +38,7 @@ export class Arena {
   private readonly focal=new T.Vector3();
   private readonly eye=new T.Vector3();
   private aspect=0;
+  private racing=false;
   private span=3;
   private fov=40;
   constructor(readonly id:GameId,high:boolean,private readonly reduced:boolean){
@@ -59,24 +60,79 @@ export class Arena {
     this.fov=fov;
   }
 
+  private verticalShift(aspect:number,racing:boolean){
+    switch(this.id){
+      case 'beerPong':return aspect<.9 ? -.025 : -.012;
+      case 'flipCup':return aspect<.9 ? .018 : .049;
+      case 'ronnyBattle':return -.09;
+      case 'maslHole':return aspect<.8 ? -.14 : -.082;
+      case 'hedge':return -.006;
+      case 'flunkyball':if(!racing)return -.065;
+    }
+    return aspect>1.8 ? .136 : .105;
+  }
+
   draw(r:Round,renderer:T.WebGLRenderer,aspect:number){
-    if(this.aspect!==aspect){
+    const racing=r.id==='flunkyball'&&r.hit&&r.phase!=='flight';
+    if(this.aspect!==aspect||this.racing!==racing){
+      this.racing=racing;
       this.aspect=aspect;
       const c=this.camera;
-      const distance=this.eye.distanceTo(this.focal);
-      const horizontal=2*Math.atan(this.span/(2*distance*aspect))*180/Math.PI;
-      c.fov=Math.max(this.fov+(aspect>1.8?4:0), horizontal);
+      const distance=racing?Math.hypot(5.8,5.91-.76):this.eye.distanceTo(this.focal);
+      const horizontal=2*Math.atan((racing?4.27:this.span)/(2*distance*aspect))*180/Math.PI;
+      c.fov=Math.max((racing?38:this.fov)+(aspect>1.8?4:0), horizontal);
       c.aspect=aspect;
       c.updateProjectionMatrix();
       // Leave space below the action for controls without distorting the arena.
-      const shift=this.id==='maslHole'?(aspect<.8?-.14:-.082):this.id==='hedge'?-.006:aspect>1.8?.136:.105;
-      c.projectionMatrix.elements[9]+=shift;
+      c.projectionMatrix.elements[9]+=this.verticalShift(aspect,racing);
       c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
     }
     this.time.value=this.reduced?0:r.clock;
     this.sparks.visible=false;
     this.paint(r);
     renderer.render(this.scene,this.camera);
+  }
+
+  // Use the same camera and target planes for the HUD and for pointer input.
+  // Normalized screen positions keep both in sync when the phone is rotated.
+  private screen(x:number,y:number,z:number){
+    const p=this.screenPoint.set(x,y,z).project(this.camera);
+    return {x:(1+p.x)/2,y:(1-p.y)/2};
+  }
+
+  placeTarget(r:Round,marker:HTMLElement,impact:HTMLElement){
+    const bottle=r.id==='flunkyball',flip=r.id==='flipCup';
+    const {x,z}=bottle?{x:r.bottle,z:-1.085}:flip?r.flipGoal:r.cup;
+    const h=bottle?.43:flip?.80:1.055;
+    const radius=bottle?.235:flip?.215:.172;
+    const center=this.screen(x,h,z);
+    const edge=this.screen(x+radius,h,z);
+    const top=bottle?this.screen(x,.93,z):this.screen(x,h,z-radius);
+    marker.style.left=100*center.x+'%';
+    marker.style.top=100*center.y+'%';
+    marker.style.width=200*(edge.x-center.x)+'%';
+    marker.style.height=200*(center.y-top.y)+'%';
+    if(!impact.hidden){
+      const p=bottle?this.screen(r.x,r.y,z):this.screen(r.impactX,h,r.y);
+      impact.style.left=100*p.x+'%';
+      impact.style.top=100*p.y+'%';
+    }
+  }
+
+  placeOrigin(r:Round,origin:HTMLElement){
+    const p=this.screen(r.flipStart,.94,.54);
+    const edge=this.screen(r.flipStart+.197,.94,.54);
+    origin.style.left=100*p.x+'%';
+    origin.style.top=100*p.y+'%';
+    origin.style.width=200*(edge.x-p.x)+'%';
+  }
+
+  flipPoint(r:Round,dx:number,dy:number){
+    // A swipe from the moving cup to the ring must actually land there.
+    const start=this.screen(r.flipStart,.94,.54);
+    this.ray.setFromCamera(new T.Vector2((start.x+dx)*2-1,1-(start.y+dy)*2),this.camera);
+    this.plane.setComponents(0,1,0,-.8);
+    if(this.ray.ray.intersectPlane(this.plane,this.world))r.aim(this.world.x,this.world.z);
   }
 
   placeLabels(olli:HTMLElement,gundula:HTMLElement){
@@ -122,7 +178,7 @@ export class Arena {
   }
 
   private beerPong(g:T.Group):Paint{
-    this.frame(new T.Vector3(0,2.50,3.32),new T.Vector3(0,1.21,0),41,2.24);
+    this.frame(new T.Vector3(0,3.8,2.52),new T.Vector3(0,1.055,.02),49,2.24);
     table(g,1.68,2.82,.77);
     const balls=cupPositions.map(({x,z},i)=>{
       const m=cup(g,red);m.position.set(x,.9125,z);
@@ -132,7 +188,7 @@ export class Arena {
       liquid.material.roughness=.15;
       return {m,halo,i};
     });
-    const fans=[character(g,'andre',-1.34,-1.94),character(g,'jule',1.34,-1.94)];
+    const fans=[character(g,'andre',-1.015,-1.69),character(g,'jule',1.015,-1.69)];
     for(const s of [-1,1]){
       box(g,gold,.02,.006,.42,.68*s,.772,.95);
       box(g,gold,.02,.006,.15,.61*s,.772,.95);
@@ -144,9 +200,9 @@ export class Arena {
     const bounce=ring(g,teal,.09,.009,0,.782,0);
     const trail=trajectory(g);
     const pennant=new T.Group();g.add(pennant);
-    cylinder(g,cream,.013,.93,.84,1.23,-1.3);
-    pennant.position.set(.84,1.63,-1.3);
-    const flag=mesh(pennant,new T.ConeGeometry(.083,.32,3),red,0,0,0);
+    cylinder(g,cream,.013,.51,.813,1.025,.04);
+    pennant.position.set(.813,1.22,.04);
+    const flag=mesh(pennant,new T.ConeGeometry(.062,.231,3),red,0,0,0);
     flag.rotation.z=-Math.PI/2;
     const arc=(r:Round,t:number)=>{
       const p=flightPoint(.5+r.impactX/.66,.5-(r.y+.84)/.66,t*.74);
@@ -162,7 +218,7 @@ export class Arena {
       const active=r.phase==='aim'||r.phase==='ready';
       const t=r.phase==='flight'?r.elapsed:active?0:1.16;
       const wind=r.wind||.01;
-      flag.position.x=.16*Math.sign(wind);flag.rotation.z=wind>0?-Math.PI/2:Math.PI/2;
+      flag.position.x=.115*Math.sign(wind);flag.rotation.z=wind>0?-Math.PI/2:Math.PI/2;
       pennant.rotation.y=this.reduced?0:Math.sin(r.clock*6)*.25;
       pennant.rotation.z=r.wind===0?-1.39:0;
       for(const entry of balls){
@@ -186,19 +242,19 @@ export class Arena {
       }
       ball.position.set(p.x,p.y,p.z);
       shadow.position.set(p.x,.78,p.z);shadow.visible=!r.hit||t<.74;
-      cross.visible=active;cross.position.set(r.impactX,1.077,r.y);
+      cross.visible=active&&r.touched;cross.position.set(r.impactX,1.077,r.y);
       cross.material.color.setHex(r.aligned?teal:cream);
       cross.material.emissive.setHex(r.aligned?teal:cream);
       bounce.visible=active&&r.bank;
       const touch=arc(r,.42);bounce.position.set(touch.x,.782,touch.z);
-      trail(active,r.aligned,u=>arc(r,u));
+      trail(active&&r.touched,r.aligned,u=>arc(r,u));
       if(r.hit&&t>=.74)this.burst(r.impactX,1.04,r.y,(t-.74)*1.7);
-      fans.forEach((f,i)=>{f.rotation.y=i?-.56:.56;pose(f,r.clock,0,r.hit?2.54:.16,r.hit?2.36:.44);});
+      fans.forEach((f,i)=>{f.rotation.y=i?-.56:.56;pose(f,this.reduced?0:r.clock,0,r.hit?2.54:.16,r.hit?2.36:.44);});
     };
   }
 
   private flipCup(g:T.Group):Paint{
-    this.frame(new T.Vector3(0,2.36,3.56),new T.Vector3(0,1.02,0),38,2.57);
+    this.frame(new T.Vector3(0,3.72,2.6),new T.Vector3(0,.84,0),46,2.35);
     table(g,2.5,1.4,.79);
     const models=[0,1,2].map((i)=>{
       const x=(i-1)*.62;
@@ -215,7 +271,7 @@ export class Arena {
     const marker=glow(ring(g,gold,.191,.012,0,.802,.54));
     const landing=glow(ring(g,cream,.114,.009,0,.808,0));
     const trail=trajectory(g);
-    const spectators=[character(g,'andre',-1.42,-1.48),character(g,'rene',1.42,-1.48)];
+    const spectators=[character(g,'andre',-1.005,-1.49),character(g,'rene',1.005,-1.49)];
     return r=>{
       const active=r.phase==='flip'||r.phase==='ready';
       const height=.39+.46*(.54-r.y);
@@ -245,12 +301,12 @@ export class Arena {
       landing.material.color.setHex(r.aligned?teal:cream);
       landing.material.emissive.setHex(r.aligned?teal:cream);
       trail(landing.visible,r.aligned,u=>({x:lerp(r.flipStart,r.x,u),y:.94+4*u*(1-u)*height,z:lerp(.54,r.y,u)}));
-      spectators.forEach((npc,i)=>{npc.rotation.y=i?-.42:.42;pose(npc,r.clock,0,r.hit?2.3:.36,r.hit?2.4:.24+i*.15);});
+      spectators.forEach((npc,i)=>{npc.rotation.y=i?-.42:.42;pose(npc,this.reduced?0:r.clock,0,r.hit?2.3:.36,r.hit?2.4:.24+i*.15);});
     };
   }
 
   private flunkyball(g:T.Group):Paint{
-    this.frame(new T.Vector3(0,1.94,5.86),new T.Vector3(0,.66,-.3),38,4.27);
+    this.frame(new T.Vector3(0,2.65,5.48),new T.Vector3(0,.55,.45),34,3.1);
     const bottle=new T.Group();g.add(bottle);
     bottle.position.z=-1.24;
     cylinder(bottle,0x276047,.132,.52,0,.26,0);
@@ -307,11 +363,11 @@ export class Arena {
       bottle.visible=base.visible=!race;
       bottle.position.x=base.position.x=r.bottle;
       const t=targeting?0:launch?clamp(r.elapsed/.68):1;
-      aim.visible=targeting;aim.position.set(r.x,r.y,-1.085);
+      aim.visible=targeting&&r.touched;aim.position.set(r.x,r.y,-1.085);
       aim.material.emissive.setHex(r.aligned?teal:gold);aim.material.color.setHex(r.aligned?teal:gold);
       const roll=launch?Math.max(0,r.elapsed-.68):0;
       const arc=(u:number)=>({x:r.x*u,y:lerp(.66,r.y,u)+2.27*u*(1-u),z:lerp(2.16,-1.085,u)});
-      trail(targeting,r.aligned,arc);
+      trail(targeting&&r.touched,r.aligned,arc);
       const p=arc(t);
       ball.visible=launch||targeting;
       ball.position.set(p.x,Math.max(.135,p.y-4*roll*roll),p.z-roll*2);
@@ -331,7 +387,7 @@ export class Arena {
       runner.position.z=-1.91+progress*4.37;
       runner.position.x=race?r.runner:r.bottle>0?-1.03:1.03;
       runner.rotation.y=race?clamp(r.lane-r.runner+.5)-.5:0;
-      pose(runner,r.clock,r.phase==='sprint'?1:0,progress===1?2.45:.08,progress===1?2.5:.12);
+      pose(runner,this.reduced?0:r.clock,r.phase==='sprint'?1:0,progress===1?2.45:.08,progress===1?2.5:.12);
       if(!race)return;
       cursor.position.set(r.lane,.055,runner.position.z+.25);
       cursor.visible=progress<1;
@@ -382,7 +438,7 @@ export class Arena {
   }
 
   private ronnyBattle(g:T.Group):Paint{
-    this.frame(new T.Vector3(0,1.31,4.33),new T.Vector3(0,1.05,0),39,3.04);
+    this.frame(new T.Vector3(0,1.38,2.84),new T.Vector3(0,1.08,0),37,1.72);
     const ronny=character(g,'ronny',0,-.17);
     ronny.scale.setScalar(.87);
     const others=[character(g,'manni',-.97,-1.71),character(g,'susi',.97,-1.71)];
@@ -428,7 +484,7 @@ export class Arena {
       rim.intensity=1+mood*2;
       const wave=Math.sin(time*4+r.duel.topic);
       ronny.rotation.y=.23*Math.sin(time*1.6);
-      ronny.userData.body.rotation.z=win?wave*.09:.025*wave;
+      ronny.userData.body.rotation.z=win?wave*.048:.016*wave;
       ronny.position.y=win?.085*Math.abs(wave):0;
       pose(ronny,time,0,win?2.45:.78+.63*wave,win?2.37:1.04-.67*wave);
       others.forEach((o,j)=>{

@@ -1,3 +1,4 @@
+import { animateFace } from './camper';
 import * as THREE from 'three';
 import { CAMP_RETURN, SPAWN, SITE_ID } from './sitePlan';
 import { RELATIONSHIP_CHARACTERS } from '../game/content';
@@ -111,7 +112,10 @@ class ThirdPersonGame {
     this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = quality === 'high';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, quality === 'high' ? 1.65 : 1.15));
+    // Give small faces additional pixels on high-density phones without increasing
+    // the render budget on larger displays in the low quality preset.
+    const phoneRatio = THREE.MathUtils.clamp(Math.sqrt(770000 / (innerWidth * innerHeight)), 1.15, 1.55);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, quality === 'high' ? 1.65 : phoneRatio));
 
     this.world = new AdriaWorld3D(this.scene, quality);
     for (const root of this.world.cameraBlockers) {
@@ -465,6 +469,8 @@ class ThirdPersonGame {
   }
 
   private animatePlayer(delta: number, sprinting: boolean): void {
+    animateFace(this.player,this.reducedMotion?0:performance.now()*.001);
+    const knees = this.player.userData.knees as THREE.Group[];
     const arms = this.player.userData.arms as THREE.Group[];
     const legs = this.player.userData.legs as THREE.Group[];
     const body = this.player.userData.body as THREE.Group;
@@ -473,6 +479,7 @@ class ThirdPersonGame {
     const amplitude = this.movementBlend * (sprinting ? 0.72 : 0.52);
     arms.forEach((arm, index) => { arm.rotation.x = THREE.MathUtils.damp(arm.rotation.x, Math.sin(this.stride + index * Math.PI) * amplitude, 18, delta); });
     legs.forEach((leg, index) => { leg.rotation.x = THREE.MathUtils.damp(leg.rotation.x, Math.sin(this.stride + (index + 1) * Math.PI) * amplitude, 18, delta); });
+    knees.forEach((knee,i)=>{ knee.rotation.x=Math.max(0,Math.sin(this.stride+i*Math.PI-1.1))*amplitude*1.2; });
     body.position.y = Math.abs(Math.sin(this.stride)) * this.movementBlend * 0.035;
   }
 

@@ -29,11 +29,6 @@ function zelthecke(g:T.Group){
 function olli(g:T.Group){
   // Olli patrols the hedge. Uli is a different character at the gate.
   const man=camper({name:'Olli',role:'Kontrollgang',shirt:0x4994c3,skin:0xe4ac80,hair:0x523329,trousers:navy},true);
-  for(const side of [-1,1]){
-    const whisker=mesh(man.userData.body,new T.SphereGeometry(.04,8,6),0x523329,side*.037,1.835,.271);
-    whisker.scale.set(1.23,.56,.47);
-    whisker.rotation.z=-side*.24;
-  }
   shade(man,.41,0,.014,0);
   g.add(man);
   return man;
@@ -140,7 +135,7 @@ export function hedgeScene(g:T.Group,reduced:boolean,heads:T.Vector3[]){
       heads[i].copy(npc.position);heads[i].y=1.79;
       const arm=npc.userData.arms[i];
       const lamp=lamps[i];
-      lamp.parent!.position.set(0,-.52,.04).applyEuler(arm.rotation).add(arm.position);
+      lamp.parent!.position.set(0,-.592,.064).applyEuler(arm.rotation).add(arm.position);
       lamp.material.emissive.setHex(side===i?color:gold);
       lamp.parent!.rotation.x=.35;
       if(side===i)lamp.getWorldPosition(lampPos);

@@ -488,7 +488,7 @@ export class AdriaWorld3D {
       this.npcObjects.set(visual.id, group);
       const offset = seededAngle(visual.id) * Math.PI;
       this.animated.push((time, delta) => {
-        group.scale.y = .76 + Math.sin(time * 1.45 + offset) * .004;
+        group.scale.y = group.scale.x + Math.sin(time * 1.45 + offset) * .004;
         const dx = this.playerShadow.position.x - group.position.x, dz = this.playerShadow.position.z - group.position.z;
         if (dx * dx + dz * dz < 5) {
           const angle = Math.atan2(dx, dz) - group.rotation.y;

@@ -6,7 +6,7 @@ const triggers=['Space','Enter','KeyE'];
 
 // One captured pointer can steer the whole gesture, even over a button or outside the canvas.
 export class Controls {
-  private gesture:{id:number;x:number;y:number;flip:boolean;offsetY:number}|null=null;
+  private gesture:{id:number;x:number;y:number;flip:boolean;offsetX:number;offsetY:number}|null=null;
   private keys=new Set<string>();
   private repeat=0;
   private suppressClick=false;
@@ -25,8 +25,29 @@ export class Controls {
       // On a phone the player can start below Masl's hands to keep the ring visible.
       const surfaceRect=surface.getBoundingClientRect();
       const center=surfaceRect.top+surfaceRect.height*(surfaceRect.width<surfaceRect.height*.8?.43:.459);
-      const offsetY=r.phase==='draw'&&event.clientY>center+.12*this.unit?event.clientY-center:0;
-      this.gesture={id:event.pointerId,x:event.clientX,y:event.clientY,flip:r.phase==='flip',offsetY};
+      let offsetX=0;
+      let offsetY=r.phase==='draw'&&event.clientY>center+.12*this.unit?event.clientY-center:0;
+      // Only center the initial tap. A drag keeps its offset for fine wind corrections.
+      if(r.phase==='aim'){
+        const target=surface.querySelector<HTMLElement>('#arc-target')!;
+        const box=target.getBoundingClientRect();
+        const dx=event.clientX-box.left-box.width/2,dy=event.clientY-box.top-box.height/2;
+        const tag=target.firstElementChild!.getBoundingClientRect();
+        const onTag=event.clientX>=tag.left&&event.clientX<=tag.right&&event.clientY>=tag.top&&event.clientY<box.top;
+        if(!target.hidden&&(onTag||Math.hypot(dx/Math.max(22,box.width/2),dy/Math.max(22,box.height/2))<=1)){
+          offsetX=dx;offsetY=dy;
+        }
+      }
+      this.gesture={id:event.pointerId,x:event.clientX,y:event.clientY,flip:r.phase==='flip',offsetX,offsetY};
+      if(this.gesture.flip){
+        const origin=surface.querySelector<HTMLElement>('#arc-origin')!;
+        // A finger can start anywhere on the highlighted cup or its caption.
+        const b=origin.getBoundingClientRect();
+        if(!origin.hidden&&event.clientX>=b.left-6&&event.clientX<=b.right+6&&
+            event.clientY>=b.top-6&&event.clientY<=b.bottom+28){
+          this.gesture.x=b.left+b.width/2;this.gesture.y=b.top+b.height/2;
+        }
+      }
       surface.setPointerCapture(event.pointerId);
       if(!onButton&&!this.gesture.flip)this.point(r,event);
       if(hold)r.press();
@@ -77,11 +98,11 @@ export class Controls {
   private point(r:Round,e:PointerEvent){
     const p=this.gesture!;
     if(p.flip){
-      r.aim(r.flipStart+(e.clientX-p.x)/(.52*this.unit),.54-(p.y-e.clientY)/(.32*this.unit));
+      this.arena()?.flipPoint(r,(e.clientX-p.x)/this.surface.clientWidth,(e.clientY-p.y)/this.surface.clientHeight);
       return;
     }
     const rect=this.surface.getBoundingClientRect();
-    this.arena()?.point(r,(e.clientX-rect.left)/rect.width,(e.clientY-p.offsetY-rect.top)/rect.height);
+    this.arena()?.point(r,(e.clientX-p.offsetX-rect.left)/rect.width,(e.clientY-p.offsetY-rect.top)/rect.height);
   }
   reset(){
     this.keys.clear();this.repeat=0;

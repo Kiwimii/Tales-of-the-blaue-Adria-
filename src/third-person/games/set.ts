@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { batchScenery } from '../landscape';
-import { camper } from '../camper';
+import { animateFace, camper } from '../camper';
 import { THIRD_PERSON_CHARACTER_BY_ID } from '../content';
 import type { GameId } from './round';
 
@@ -43,10 +43,12 @@ export function character(root:T.Object3D,id:string,x:number,z:number){
   return model;
 }
 export function pose(model:T.Group,clock:number,walking:number,left=0,right=0){
-  const {arms,legs,body}=model.userData;
+  animateFace(model,clock);
+  const {arms,legs,body,knees}=model.userData;
   const stride=Math.sin(clock*10)*walking;
   body.position.y=.008*Math.sin(clock*2)+Math.abs(stride)*.045;
   for(let i=0;i<2;i++){
+    knees[i].rotation.x=Math.max(0,Math.sin(clock*10+i*Math.PI-1.1))*walking*.82;
     legs[i].rotation.x=(i===0?-1:1)*stride*.69;
     arms[i].rotation.x=(i===0?1:-1)*stride*.68-(i===0?left:right);
   }

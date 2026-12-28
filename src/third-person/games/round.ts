@@ -3,8 +3,8 @@ import { Duel } from './duel';
 
 export const games = {
   flipCup: ['Flip Cup','Zeltkreis','Wisch vom Becher nach oben. Richtung und Länge bestimmen Flug und Drehung. Lande kopfüber im goldenen Ring.'],
-  beerPong: ['Beer Pong','Große Zeltwiese','Zieh das Visier zum goldenen Becher. Der Wind verweht den Ball. Spiele direkt oder mit einem Aufsetzer.'],
-  flunkyball: ['Flunkyball','Sandstrand','Ziele auf die Flasche und wirf. Lenke danach Jule zwischen den Kühlboxen durch drei Tore ins Ziel.'],
+  beerPong: ['Beer Pong','Große Zeltwiese','Tippe auf den markierten Becher und dann auf „Werfen“. Bei Wind gegensteuern oder den Ball aufsetzen lassen.'],
+  flunkyball: ['Flunkyball','Sandstrand','Tippe auf die Flasche und dann auf „Werfen“. Lenke danach Jule zwischen den Kühlboxen durch drei Tore ins Ziel.'],
   hedge: ['In die Hecke brunsen','Zelthecke','Halte auf der Hecke und lenke den Strahl zu den leuchtenden Blättern. Lass los, bevor Olli oder Gundula herschaut.'],
   maslHole: ['Komm ans Loch','Bei Masl','Masl formt mit den Händen ein Loch. Der Joint steckt zwischen seinen kleinen Fingern. Zieh am Loch und folge mit dem Finger seinen Händen.'],
   ronnyBattle: ['Ronnys Frustduell','Kleine Wiese','Kontere Ronnys Sprüche. Deine Antworten bestimmen, worüber er sich als Nächstes aufregt. Wer nach drei Runden mehr Frust hat, verliert.'],
@@ -55,7 +55,14 @@ export class Round {
   follow=0;
   duel=new Duel();
 
-  constructor(readonly id:GameId,private readonly random:()=>number=Math.random){}
+  constructor(readonly id:GameId,private readonly random:()=>number=Math.random){
+    // Show the same bottle on the instructions screen and on the first attempt.
+    if(id==='flunkyball'){
+      const sign=random()<.5?1:-1;
+      this.gates=[-sign*.95,sign*.95,random()<.5?0:-sign*.95];
+      this.bottle=sign*(.39+random()*.38);
+    }
+  }
   get score(){
     if(this.id==='hedge')return this.caught?Math.floor(50*this.relieved):
       this.relieved===1?Math.max(58,points(100-2*Math.max(0,this.clock-12))):0;
@@ -93,6 +100,15 @@ export class Round {
     return Math.hypot(this.impactX-this.cup.x,this.y-this.cup.z)<=.098;
   }
 
+  get correction(){
+    if(!this.touched||this.aligned||this.phase!=='aim')return '';
+    const bottle=this.id==='flunkyball';
+    const dx=bottle?this.bottle-this.x:this.cup.x-this.impactX;
+    const up=bottle ? clamp(this.y,.135,.92)-this.y : this.y-this.cup.z;
+    if(Math.abs(up)>Math.abs(dx)||(bottle&&Math.abs(dx)<.25))return up>0?'↑ Höher zielen':'↓ Tiefer zielen';
+    return dx>0?'Nach rechts ziehen →':'← Nach links ziehen';
+  }
+
   private enter(phase:Phase){
     this.phase=phase;
     this.elapsed=0;
@@ -111,11 +127,6 @@ export class Round {
         this.wind=this.stage===0?0:(this.random()<.5?-1:1)*(.07+.064*this.stage);
         this.y=-.12;this.enter('aim');break;
       case 'flunkyball':
-        if(!this.tries){
-          const sign=this.random()<.5?1:-1;
-          this.gates=[-sign*.95,sign*.95,this.random()<.5?0:-sign*.95];
-          this.bottle=sign*(.39+this.random()*.38);
-        }
         this.y=.44;this.enter('aim');break;
       case 'hedge':this.clock=0;this.x=.84;this.enter('relieve');break;
       case 'maslHole':
