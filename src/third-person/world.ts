@@ -6,15 +6,15 @@ import { games, type GameId } from './games/round';
 import type { ThirdPersonProgress } from './progression';
 import { camper } from './camper';
 import {
-  AERIAL_WATER_POLYGONS,
+  AERIAL_WATER_POLYGONS, LANDMARK_PLACEMENTS,
   ARRIVAL_CAR_POSITION,
   ARRIVAL_STORY_PLACEMENTS,
-  BEACH_GATE,
+  BEACH_GATE, AERIAL_FENCE_SEGMENTS, GATE, GATE_WIDTH,
   FRIEND_CAMP_CENTER,
   TAUCHER_CAR_POSITION,
   type Placement,
   type PlanPoint,
-} from '../game/aerialCampgroundPlan';
+} from './sitePlan';
 import { RELATIONSHIP_CHARACTERS } from '../game/content';
 import { THIRD_PERSON_CHARACTERS, THIRD_PERSON_INTERACTIONS, type ThirdPersonInteraction } from './content';
 import { CAMP_OBJECTS, FIRE_CIRCLE, planToWorld, WORLD_SCALE } from './worldModel';
@@ -180,8 +180,20 @@ export class AdriaWorld3D {
     this.buildObjects();
     this.buildArrivalProps();
     this.buildCampfire();
+    // The large meadow has a separate communal hearth, away from the quest fire.
+    const pit=new THREE.Group();
+    for(let i=0;i<14;i++){
+      const stone=new THREE.Mesh(new THREE.DodecahedronGeometry(.15),MATERIALS.stone);
+      stone.position.set(Math.sin(i*Math.PI/7)*.56,.09,Math.cos(i*Math.PI/7)*.56);
+      pit.add(stone);
+    }
+    const ash=new THREE.Mesh(new THREE.CylinderGeometry(.54,.54,.04,24),MATERIALS.darkWood);
+    ash.position.y=.025;pit.add(ash);
+    pit.userData.rigid=true;
+    setAtPlan(pit,LANDMARK_PLACEMENTS.meadowFire);
+    this.root.add(pit);
     this.buildGate();
-    this.buildBeachFence();
+    this.buildFences();
     this.buildNpcs();
     this.buildInteractions();
     this.buildTargetBeacon();
@@ -235,7 +247,7 @@ export class AdriaWorld3D {
                        + .46*sin(p.z*22.+p.x*18.-seconds*.91+shift*2.7);
             vec3 eye = normalize(p-cameraPosition);
             float light = max(0.,dot(eye,normalize(vec3(.76,-.21,-.63))));
-            float depth = smoothstep(11.,20.,p.x+.18*wave);
+            float depth = smoothstep(27.,48.,max(-p.x,p.z*1.1)+.18*wave);
             vec3 color=mix(vec3(.06,.52,.52),vec3(.025,.20,.37),depth);
             color=mix(color,vec3(.26,.65,.79),.37*pow(1.-abs(eye.y),4.));
             color+=vec3(.026,.05,.052)*wave;
@@ -245,17 +257,24 @@ export class AdriaWorld3D {
             #include <colorspace_fragment>
           }`,
       });
-      const shore = polygon.points.map(p=>({x:p.x===2600?4500:p.x, y:p.y===0?-1450:p.y===1800?3350:p.y}));
+      const shore = [...polygon.points];
+      // Extend the distant banks without moving the shoreline vertices.
+      if(polygon.id==='main-lake') shore.push({x:-1300,y:1066.5},{x:-1300,y:-800},{x:283.5,y:-800});
+      if(polygon.id==='south-bay') shore.push({x:-1300,y:1705.5},{x:-1300,y:1201.5});
+      if(polygon.id==='jaegerweiher') shore.push({x:2600,y:2850},{x:639,y:2850});
       const water = polygonMesh(shore, material, .025);
       water.name = `water:${polygon.id}`;
       this.root.add(water);
-      const edge = Math.min(...polygon.points.map(p=>p.x)), north = Math.min(...polygon.points.map(p=>p.y));
-      const length = Math.max(...polygon.points.map(p=>p.y))-north;
+      const shoreline = polygon.id === 'main-lake' ? polygon.points.slice(1) :
+        polygon.id === 'jaegerweiher' ? polygon.points.slice(0,-1) : polygon.points;
       const ripples = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1), new THREE.MeshBasicMaterial({ color:0xb1f2eb, transparent:true, opacity:.48 }), 92);
       const transform = new THREE.Object3D();
       transform.rotation.x = -Math.PI/2;
       for(let i=0;i<ripples.count;i++) {
-        const point = planToWorld({x:edge+9+(i*79)%(2590-edge), y:north+(i*71)%length});
+        const j=i%(shoreline.length-1), a=shoreline[j], b=shoreline[j+1];
+        const f=(i*37%91)/91, d=6+(i*23%54);
+        const point=planToWorld({x:a.x+(b.x-a.x)*f-(polygon.id==='jaegerweiher'?0:d),
+          y:a.y+(b.y-a.y)*f+(polygon.id==='jaegerweiher'?d:0)});
         transform.position.set(point.x,.06,point.z);
         transform.scale.set(.05+(i%9)*.026,.018,1);
         transform.updateMatrix(); ripples.setMatrixAt(i,transform.matrix);
@@ -422,22 +441,22 @@ export class AdriaWorld3D {
   }
 
   private buildGate(): void {
-    const world = planToWorld({ x: 900, y: 1400 });
+    const world = planToWorld(GATE), length=GATE_WIDTH*WORLD_SCALE;
     const postMaterial = new THREE.MeshStandardMaterial({ color: 0x424b46, roughness: 0.65, metalness: 0.35 });
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.45, 0.22), postMaterial);
-    post.position.set(world.x - 0.7, 0.72, world.z);
+    post.position.set(world.x - length/2, 0.72, world.z);
     post.castShadow = true;
     this.root.add(post);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.13, 0.14), new THREE.MeshStandardMaterial({ color: 0xece4cc, roughness: 0.7 }));
-    arm.position.set(0.72, 0, 0);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(length, 0.13, 0.14), new THREE.MeshStandardMaterial({ color: 0xece4cc, roughness: 0.7 }));
+    arm.position.set(length/2, 0, 0);
     arm.castShadow = true;
     for (let index = 0; index < 5; index += 1) {
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.138, 0.145), new THREE.MeshBasicMaterial({ color: 0xb83e35 }));
-      stripe.position.set(0.22 + index * 0.28, 0, 0.003);
+      stripe.position.set(length * (.12 + index * .19), 0, 0.003);
       this.gatePivot.add(stripe);
     }
     this.gatePivot.add(arm);
-    this.gatePivot.position.set(world.x - 0.7, 1.22, world.z);
+    this.gatePivot.position.set(world.x - length/2, 1.22, world.z);
     this.root.add(this.gatePivot);
     this.cameraBlockers.push(post, arm);
     this.animated.push((_time, delta) => {
@@ -446,32 +465,36 @@ export class AdriaWorld3D {
     });
   }
 
-  private buildBeachFence(): void {
+  private buildFences(): void {
     const material = new THREE.MeshStandardMaterial({ color: 0x66553f, roughness: 0.9 });
-    for (const segment of [
-      { x: 1938, y: 0, width: 22, height: 600 },
-      { x: 1938, y: 720, width: 22, height: 380 },
-    ]) {
-      const center = planToWorld({ x: segment.x + segment.width / 2, y: segment.y + segment.height / 2 });
+    for (const segment of AERIAL_FENCE_SEGMENTS) {
+      const a=planToWorld(segment.a), b=planToWorld(segment.b);
+      const center={x:(a.x+b.x)/2,z:(a.z+b.z)/2};
       const fence = new THREE.Group();
-      const length = segment.height * WORLD_SCALE;
+      const length = Math.hypot(b.x-a.x,b.z-a.z);
+      fence.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);
       for (let offset = -length / 2; offset <= length / 2; offset += 1.25) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.15, 0.11), material);
         post.position.set(0, 0.58, offset);
         post.castShadow = true;
         fence.add(post);
       }
-      for (const y of [0.38, 0.83]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, length), material);
+      const driveway=segment.id.startsWith('driveway');
+      for (const y of driveway ? [0.8] : [0.38, 0.83]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, length), driveway ? new THREE.MeshStandardMaterial({color:0xf5ebca}) : material);
         rail.position.y = y;
         fence.add(rail);
+        if(driveway) for(let i=0;i<5;i++){
+          const stripe=new THREE.Mesh(new THREE.BoxGeometry(.102,.102,length/10),new THREE.MeshStandardMaterial({color:0xb83e35}));
+          stripe.position.set(0,y,length*((i+.5)/5-.5)); fence.add(stripe);
+        }
       }
       fence.position.set(center.x, 0, center.z);
       fence.userData.rigid = true;
       this.root.add(fence);
       this.cameraBlockers.push(fence);
     }
-    const gateCenter = planToWorld({ x: BEACH_GATE.x, y: BEACH_GATE.y + BEACH_GATE.height / 2 });
+    const gateCenter = planToWorld(BEACH_GATE);
     const label = createTextSprite('STRANDTOR', '#fff5cc', 'rgba(48,38,25,.84)', 44);
     label.position.set(gateCenter.x, 1.55, gateCenter.z);
     label.scale.set(1.45, 0.35, 1);
@@ -610,13 +633,16 @@ function createWorldObject(id: string, placement: Placement, quality: GraphicsQu
   else if (isBuildingId(id)) group = createBuilding(id, width, depth);
   else if (id.includes('fence')) return null;
   else group = createCrate(width, depth);
+  if ((id.startsWith('tent-') && !id.includes('hedge')) || id==='home-tent') {
+    group.rotation.y=Math.atan2(FRIEND_CAMP_CENTER.x-center.x,FRIEND_CAMP_CENTER.y-center.y);
+  }
   setAtPlan(group, center);
   return group;
 }
 
 function createBuilding(id: string, width: number, depth: number): THREE.Group {
   const group = new THREE.Group();
-  const height = id === 'clubhouse' ? 2.25 : id.includes('lifeguard') ? 1.7 : 1.95;
+  const height = id.startsWith('hotel-') ? 4.6 : id === 'clubhouse' ? 2.25 : id.includes('lifeguard') ? 1.7 : 1.95;
   const wallColor = id === 'reception' ? 0xd6c89f : id === 'sanitary' ? 0xc8d3c6 : id.includes('kiosk') ? 0x9f684d : 0xb99d78;
   const wall = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.88 }));
   wall.position.y = height / 2;
@@ -625,7 +651,7 @@ function createBuilding(id: string, width: number, depth: number): THREE.Group {
   group.add(wall);
   const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(width, depth) * 0.73, 0.62, 4), new THREE.MeshStandardMaterial({ color: 0x714134, roughness: 0.92 }));
   roof.rotation.y = Math.PI / 4;
-  roof.scale.z = Math.max(0.7, depth / Math.max(width, depth));
+  roof.scale.set(width/Math.max(width,depth),1,depth/Math.max(width,depth));
   roof.position.y = height + 0.31;
   roof.castShadow = true;
   group.add(roof);
@@ -636,6 +662,22 @@ function createBuilding(id: string, width: number, depth: number): THREE.Group {
     const window = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.62, width * 0.2), 0.55), new THREE.MeshStandardMaterial({ color: 0x99c5cf, emissive: 0x102a30, emissiveIntensity: 0.25, roughness: 0.2 }));
     window.position.set(side * width * 0.27, 1.2, depth / 2 + 0.036);
     group.add(window);
+  }
+  if(id.startsWith('hotel-')){
+    const glass=new THREE.MeshStandardMaterial({color:0x5c8791});
+    for(const level of [1.12,3.2]){
+      for(let j=0;j<Math.floor(width);j++){
+        const pane=new THREE.Mesh(new THREE.BoxGeometry(.58,.88,.09),glass);
+        pane.position.set((j-(Math.floor(width)-1)/2)*.94,level,-depth/2);
+        group.add(pane);
+        if(level>2){const back=pane.clone();back.position.z=depth/2;group.add(back);}
+      }
+      for(let j=0;j<Math.floor(depth);j++){
+        const pane=new THREE.Mesh(new THREE.BoxGeometry(.09,.88,.55),glass);
+        pane.position.set(width/2,level,(j-(Math.floor(depth)-1)/2)*.94);
+        group.add(pane);
+      }
+    }
   }
   const trim = new THREE.MeshStandardMaterial({color:0xf2e5bf});
   for (const side of [-1,1]) {
@@ -907,7 +949,7 @@ function setAtPlan(object: THREE.Object3D, point: PlanPoint, y = 0): void {
 }
 
 function isBuildingId(id: string): boolean {
-  return ['reception', 'sanitary', 'clubhouse', 'lifeguard', 'kiosk', 'workshop', 'wood-shed', 'shelter'].some((part) => id.includes(part));
+  return ['hotel-', 'reception', 'sanitary', 'clubhouse', 'lifeguard', 'kiosk', 'workshop', 'wood-shed', 'shelter'].some((part) => id.includes(part));
 }
 
 function isCameraBlocker(id: string): boolean {
@@ -916,10 +958,11 @@ function isCameraBlocker(id: string): boolean {
 
 function labelForObject(id: string): string {
   const labels: Record<string, string> = {
-    reception: 'REZEPTION', sanitary: 'SANITÄR', clubhouse: 'ADRIA-KLAUSE', party: 'PARTYZELT',
+    'hotel-darstein':'HOTEL DARSTEIN','hotel-wing':'DARSTEIN', 'sanitary-east':'DAMEN · DUSCHE',
+    'ranch-sign':'RANCHPLATZ','supply-sign':'VERSORGUNG', reception: 'REZEPTION', sanitary: 'HERREN · WC', clubhouse: 'ADRIA-KLAUSE', party: 'PARTYZELT',
     lifeguard: 'STRANDWACHE', workshop: 'WERKSTATT', 'wood-shed': 'HOLZLAGER', 'festival-kiosk': 'FESTKIOSK',
     'beach-kiosk': 'STRANDKIOSK', 'arrival-sign': 'BLAUE ADRIA', 'central-sign': 'TAUCHERPLATZ',
-    'north-sign': 'DAUERCAMPER', 'festival-sign': 'FESTWIESE', 'beach-sign': 'STRAND', 'woodland-sign': 'SERVICEHOF', 'cove-sign': 'BUCHT',
+    'north-sign': 'DAUERCAMPER', 'festival-sign': 'GROSSE ZELTWIESE', 'beach-sign': 'STRAND', 'woodland-sign': 'SERVICEHOF', 'cove-sign': 'BUCHT',
   };
   return labels[id] ?? id.replaceAll('-', ' ').toUpperCase();
 }

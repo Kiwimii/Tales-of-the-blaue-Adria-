@@ -69,3 +69,13 @@ describe('third-person progression', () => {
     expect(recordActivity(progress, 'beerPong', 60)).toEqual({ attempts: 3, best: 83, completed: true });
   });
 });
+
+it('keeps the campaign while discarding positions saved on the rectangular map',()=>{
+  const player={x:22,z:14,yaw:1};
+  const old=normalizeProgress({questIndex:6,metFriends:['rene'],player,activityResults:{flipCup:{attempts:3,best:93,completed:true}}});
+  expect(old.player).toBeNull();
+  expect(old.questIndex).toBe(6);
+  expect(old.metFriends).toEqual(['rene']);
+  expect(old.activityResults.flipCup.best).toBe(93);
+  expect(normalizeProgress({...old,player}).player).toEqual(player);
+});

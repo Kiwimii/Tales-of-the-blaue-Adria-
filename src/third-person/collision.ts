@@ -11,6 +11,9 @@ export interface AabbCollider {
   maxZ: number;
   height?: number;
   cameraBlocking?: boolean;
+  // Two vertices represent a fence. Three or more represent a solid polygon.
+  vertices?: Point2[];
+  thickness?: number;
 }
 
 export interface MovementBounds {
@@ -21,6 +24,21 @@ export interface MovementBounds {
 }
 
 export function circleIntersectsAabb(point: Point2, radius: number, collider: AabbCollider): boolean {
+  if (point.x < collider.minX-radius || point.x > collider.maxX+radius ||
+      point.z < collider.minZ-radius || point.z > collider.maxZ+radius) return false;
+  const vertices=collider.vertices;
+  if (vertices) {
+    const r=radius+(collider.thickness ?? 0);
+    let inside=false;
+    for(let i=0,j=vertices.length-1;i<vertices.length;j=i++) {
+      const a=vertices[j], b=vertices[i], dx=b.x-a.x, dz=b.z-a.z;
+      const t=clamp(((point.x-a.x)*dx+(point.z-a.z)*dz)/(dx*dx+dz*dz||1),0,1);
+      const ox=point.x-a.x-dx*t, oz=point.z-a.z-dz*t;
+      if(ox*ox+oz*oz < r*r) return true;
+      if((a.z>point.z)!==(b.z>point.z) && point.x < a.x+dx*(point.z-a.z)/dz) inside=!inside;
+    }
+    return inside;
+  }
   const nearestX = Math.max(collider.minX, Math.min(point.x, collider.maxX));
   const nearestZ = Math.max(collider.minZ, Math.min(point.z, collider.maxZ));
   const dx = point.x - nearestX;

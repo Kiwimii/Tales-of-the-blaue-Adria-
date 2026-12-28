@@ -3,11 +3,11 @@ import { Duel } from './duel';
 
 export const games = {
   flipCup: ['Flip Cup','Zeltkreis','Wisch vom Becher nach oben. Richtung und Länge bestimmen Flug und Drehung. Lande kopfüber im goldenen Ring.'],
-  beerPong: ['Beer Pong','Badesteg','Zieh das Visier zum goldenen Becher. Der Wind verweht den Ball. Spiele direkt oder mit einem Aufsetzer.'],
+  beerPong: ['Beer Pong','Große Zeltwiese','Zieh das Visier zum goldenen Becher. Der Wind verweht den Ball. Spiele direkt oder mit einem Aufsetzer.'],
   flunkyball: ['Flunkyball','Sandstrand','Ziele auf die Flasche und wirf. Lenke danach Jule zwischen den Kühlboxen durch drei Tore ins Ziel.'],
   hedge: ['In die Hecke brunsen','Zelthecke','Halte auf der Hecke und lenke den Strahl zu den leuchtenden Blättern. Lass los, bevor Olli oder Gundula herschaut.'],
   maslHole: ['Komm ans Loch','Bei Masl','Masl formt mit den Händen ein Loch. Der Joint steckt zwischen seinen kleinen Fingern. Zieh am Loch und folge mit dem Finger seinen Händen.'],
-  ronnyBattle: ['Ronnys Frustduell','Seebühne','Kontere Ronnys Sprüche. Deine Antworten bestimmen, worüber er sich als Nächstes aufregt. Wer nach drei Runden mehr Frust hat, verliert.'],
+  ronnyBattle: ['Ronnys Frustduell','Kleine Wiese','Kontere Ronnys Sprüche. Deine Antworten bestimmen, worüber er sich als Nächstes aufregt. Wer nach drei Runden mehr Frust hat, verliert.'],
 } as const;
 export type GameId = keyof typeof games;
 export type Phase = 'ready'|'flip'|'aim'|'flight'|'race'|'sprint'|'relieve'|'draw'|'answer'|'feedback'|'done';

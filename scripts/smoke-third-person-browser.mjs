@@ -60,6 +60,8 @@ try {
     const initial = await waitFor(session, `(() => window.__talesThirdPerson?.snapshot?.())()`, 24000, (state) => (
       state?.objective === 'trunk' && state.npcCount >= 16 && state.interactionCount >= 19 && state.renderCalls > 0 && state.triangles > 0 && !state.contextLost
     ));
+    assert(initial.site === 'blaue-adria-weiherstrasse-1' && initial.player.x > 0 && initial.player.z < 0,
+      'Expected the new map with the northeast arrival.');
     assert(initial.startVisible, 'Start overlay must be visible before beginning.');
     assert(!initial.legacySaveTouched, 'Third-person bootstrap must not write the 2D save key.');
 
@@ -105,7 +107,7 @@ try {
     const gate = await evaluate(session, `window.__talesThirdPerson.snapshot()`);
     assert(gate.gateOpen && gate.questIndex === 3, `Arrival gate did not open after authority step: ${JSON.stringify(gate)}`);
 
-    await evaluate(session, `window.__talesThirdPerson.teleportPlan(800,1500)`);
+    await evaluate(session, `window.__talesThirdPerson.teleportPlan(990,1050)`);
     const before = await evaluate(session, `window.__talesThirdPerson.snapshot().player`);
     await evaluate(session, `window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW'}))`);
     await evaluate(session, `window.__talesThirdPerson.step(30)`);

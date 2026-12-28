@@ -4,7 +4,9 @@ Der Haupteinstieg und die früheren Varianten führen nach /third-person/. Die b
 
 ## Aufbau
 
-- worldModel.ts übernimmt die Kartenkoordinaten, setzt einzelne 3D-Requisiten abseits der Wege und leitet Kollisionsflächen ab.
+- sitePlan.ts definiert die 3D-Karte. Gelände, Minikarte, Wegnetz, Zäune und Questziele teilen dieselben Koordinaten. Die Draufsicht ist nach Norden ausgerichtet. Der Detailplan ergänzt die Übersicht anhand von Rezeption, Sanitärgebäuden und Rundweg.
+- worldModel.ts überträgt die Karte in die Spielwelt. Die Kollisionsprüfung verwendet die Uferpolygone und die einzelnen Zaunabschnitte. Nur die Schranke am Büro öffnet sich nach dem Gespräch.
+- Ändert sich die Kartengeometrie grundlegend, muss auch SITE_ID wechseln. Beim Laden wird dann nur die alte Position verworfen. Die beiden Speicherstände und Trainingsrekorde bleiben erhalten.
 - navigation.ts berechnet die erreichbaren Standorte rund um das Ziel und sucht rückwärts bis zu den begehbaren Zellen. Die Wegpunkte werden nur bei ausreichendem Platz für den Spieler zusammengefasst.
 - landscape.ts fasst starre Geometrie in räumlichen Gruppen zusammen. Die Kamera prüft weiterhin die ursprünglichen Hindernisse. camper.ts gruppiert Körper und Gliedmaßen separat, damit Schultern und Hüften beweglich bleiben.
 - world.ts und equipment.ts zeigen Ankunft, Lager und Tageslicht. pong.ts berechnet die Flugbahn des Balls und den Abstand zur Bechermitte. Unter `src/third-person/games/` trennt round.ts Regeln und Wertung von den 3D-Szenen in arena.ts und set.ts. controls.ts erfasst Gesten und Tastaturbewegungen. arena.ts projiziert die Zeigerposition in die 3D-Szene. duel.ts verwaltet Ronnys Dialogverzweigungen. arcade.ts verwaltet Pausen, Ergebnisse und Trainingsrekorde. Die Szenen teilen sich den WebGL-Renderer der Spielwelt und geben ihre Ressourcen beim Verlassen frei.

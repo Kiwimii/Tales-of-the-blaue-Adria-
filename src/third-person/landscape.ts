@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AERIAL_NODES, AERIAL_ROADS, AERIAL_SITE_POLYGONS, AERIAL_WATER_POLYGONS } from '../game/aerialCampgroundPlan';
+import { PITCHES, ROUTES, AERIAL_SITE_POLYGONS, AERIAL_WATER_POLYGONS } from './sitePlan';
 import { CAMP_OBJECTS, WORLD_SCALE } from './worldModel';
 
 function randomStream(seed: number) {
@@ -31,15 +31,23 @@ export function campsiteGround(high: boolean): THREE.Mesh {
     g.fill();
   }
   g.lineCap = 'round';
-  for (const edge of [true, false]) for (const road of AERIAL_ROADS) {
-    const a = AERIAL_NODES[road.from], b = AERIAL_NODES[road.to];
-    g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(b.x,b.y);
-    g.strokeStyle = edge ? '#59492e52' : road.surface === 'asphalt' ? '#666d72' : road.surface === 'sand' ? '#f5dba1' : '#ccb187';
-    g.lineWidth = road.width + (edge ? 6 : 0); g.stroke();
+  g.lineJoin='round';
+  for(const plot of PITCHES) {
+    const {x,y}=plot.center;
+    g.fillStyle='#648844'; g.fillRect(x-36,y-25,72,50);
+    g.strokeStyle='#c6c976'; g.lineWidth=1.6; g.strokeRect(x-36,y-25,72,50);
+    g.fillStyle='#f9edbd'; g.font='bold 11px sans-serif'; g.textAlign='center';
+    g.fillText(String(plot.number),x,y+24);
   }
-  g.fillStyle = '#e6d9ac';
-  for (let x = 530; x < 1240; x += 116) g.fillRect(x, 1606, 3, 35);
-  for (let y = 1415; y < 1750; y += 42) g.fillRect(898,y,4,20);
+  for(const edge of [true,false]) for(const road of ROUTES) {
+    g.beginPath();
+    for(const a of road.points) g.lineTo(a.x,a.y);
+    g.strokeStyle=edge?'#59492e52':road.surface==='asphalt'?'#666d72':road.surface==='sand'?'#f5dba1':'#ccb187';
+    g.lineWidth=road.width+(edge?3:0);g.stroke();
+  }
+  g.fillStyle='#eee6c5';
+  for(let x=1944; x<=2250; x+=51) g.fillRect(x,252,1.8,66);
+  for(let y=461; y<593; y+=24) g.fillRect(1843-(y-461)*.18,y,2,12);
   for (let i = 0; i < 78000; i++) {
     g.fillStyle = i % 2 ? '#f7e6ac2a' : '#28371f26';
     g.fillRect(rand()*2600, rand()*1800, 1 + rand()*4, 1 + rand()*2);
@@ -65,7 +73,7 @@ export function campsiteGround(high: boolean): THREE.Mesh {
 
 export function buildHorizon(scene: THREE.Scene, daylight: { value:number }): void {
   const rand = randomStream(768);
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(102, 32, 24), new THREE.ShaderMaterial({
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(115, 32, 24), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms:{daylight},
     vertexShader: `varying vec3 direction;
       void main(){direction=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
@@ -83,13 +91,13 @@ export function buildHorizon(scene: THREE.Scene, daylight: { value:number }): vo
   }));
   sky.renderOrder = -10;
   scene.add(sky);
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(160,160), new THREE.MeshStandardMaterial({ color:0x709458 }));
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(240,240), new THREE.MeshStandardMaterial({ color:0x709458 }));
   grass.position.y = -.05; grass.rotation.x = -Math.PI/2;
   scene.add(grass);
   const dummy = new THREE.Object3D();
   const hills = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,1), new THREE.MeshStandardMaterial({ flatShading:true }), 42);
   for (let i = 0; i < hills.count; i++) {
-    const a = i * 2.4, r = 47 + rand()*16;
+    const a = i * 2.4, r = 80 + rand()*15;
     dummy.position.set(Math.sin(a)*r,-2,Math.cos(a)*r);
     dummy.rotation.y = a;
     dummy.scale.set(12+rand()*11, 5 + rand()*8, 10 + rand()*8);
@@ -100,9 +108,9 @@ export function buildHorizon(scene: THREE.Scene, daylight: { value:number }): vo
   // Low scrub breaks up the boundary between the playable clearing and the forest.
   const scrub = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0), new THREE.MeshStandardMaterial({flatShading:true}), 560);
   for (let i=0;i<scrub.count;i++) {
-    const side = i%3;
-    const x = side === 0 ? -16.3-rand()*3 : rand()*27-16;
-    const z = side === 0 ? rand()*26-13 : (side===1 ? -1 : 1)*(11.35+rand()*2.9);
+    const side = i%2;
+    const x = side === 0 ? 53+rand()*5 : rand()*91-40;
+    const z = side === 0 ? rand()*43-34 : -36.5-rand()*3;
     const scale=.17+rand()*.63;
     dummy.position.set(x,0,z);
     dummy.rotation.y=rand()*6;
@@ -115,8 +123,9 @@ export function buildHorizon(scene: THREE.Scene, daylight: { value:number }): vo
   const trees = new THREE.InstancedMesh(new THREE.ConeGeometry(1,1,7), new THREE.MeshStandardMaterial({flatShading:true}), 840);
   for (let i = 0; i < trees.count; i+=2) {
     const a = rand()*Math.PI*2;
-    let r = Math.min(20/Math.abs(Math.cos(a)),16/Math.abs(Math.sin(a)))+rand()*11;
-    if (r*Math.cos(a) > 10.6) r = Math.min(40/Math.cos(a),30/Math.abs(Math.sin(a)))+rand()*8;
+    const boundary=Math.min(56/Math.abs(Math.cos(a)),40/Math.abs(Math.sin(a)));
+    const waterSide=Math.cos(a)<-.75 || Math.sin(a)>.58;
+    const r=(waterSide?78:boundary)+rand()*12;
     const h = 1.65+rand()*3.2;
     for (let tier=0;tier<2;tier++) {
       dummy.position.set(Math.cos(a)*r, h*(.32+tier*.32), Math.sin(a)*r);
@@ -126,7 +135,7 @@ export function buildHorizon(scene: THREE.Scene, daylight: { value:number }): vo
     }
   }
   scene.add(trees);
-  for (const [x,z,size] of [[19,-6,1],[24,-13,1.3],[19,6,.78]]) {
+  for (const [x,z,size] of [[-51,-10,1],[-56,-22,1.3],[-59,13,.78]]) {
     const boat = new THREE.Group();
     const hull = new THREE.Mesh(new THREE.CylinderGeometry(1,.74,.36,9),new THREE.MeshStandardMaterial({color:0xb54b2a}));
     hull.scale.z=.43; hull.position.y=.12;

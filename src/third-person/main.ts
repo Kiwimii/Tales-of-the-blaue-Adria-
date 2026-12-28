@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARRIVAL_STORY_PLACEMENTS } from '../game/aerialCampgroundPlan';
+import { CAMP_RETURN, SPAWN, SITE_ID } from './sitePlan';
 import { RELATIONSHIP_CHARACTERS } from '../game/content';
 import { GameStore, type StorageAdapter } from '../game/state/GameStore';
 import type { GameSnapshot } from '../game/types';
@@ -94,7 +94,7 @@ class ThirdPersonGame {
 
     const quality = selectQuality();
     this.scene.background = new THREE.Color(0x88b5c3);
-    this.scene.fog = new THREE.FogExp2(0x7fa5a4, quality === 'high' ? 0.018 : 0.025);
+    this.scene.fog = new THREE.FogExp2(0x7fa5a4, quality === 'high' ? 0.012 : 0.016);
     this.renderer = new THREE.WebGLRenderer({
       canvas: ui.canvas,
       antialias: quality === 'high',
@@ -204,6 +204,7 @@ class ThirdPersonGame {
 
   debugSnapshot(): Record<string, unknown> {
     return {
+      site: SITE_ID,
       started: this.started,
       activity: this.ui.arcade.state,
       modalOpen: this.modalOpen,
@@ -382,8 +383,8 @@ class ThirdPersonGame {
   private updateCamera(delta: number): void {
     if (!this.started) {
       const sway = this.reducedMotion ? 0 : Math.sin(performance.now() / 10500) * 1.4;
-      this.camera.position.set(2 + sway, 5.2, 10.1);
-      this.camera.lookAt(7.7, 1.6, -2.5);
+      this.camera.position.set(-5 + sway, 12.5, 28);
+      this.camera.lookAt(-17, 1.1, 3);
       return;
     }
     const target = this.cameraTarget.copy(this.player.position);
@@ -650,13 +651,13 @@ class ThirdPersonGame {
   }
 
   private defaultSpawn(): { x: number; z: number; yaw: number } {
-    const point = planToWorld({ x: ARRIVAL_STORY_PLACEMENTS.trunk.x - 145, y: ARRIVAL_STORY_PLACEMENTS.trunk.y + 10 });
+    const point = planToWorld(isGateOpen(this.progress) ? CAMP_RETURN : SPAWN);
     return { ...point, yaw: Math.PI / 2 };
   }
 
   private safeSpawn(spawn: { x: number; z: number; yaw: number }): { x: number; z: number; yaw: number } {
     const clamped = moveCircle(spawn, { x: 0, z: 0 }, PLAYER_RADIUS, [], WORLD_BOUNDS);
-    if (this.staticColliders.some((collider) => circleIntersectsAabb(clamped, PLAYER_RADIUS, collider))) return this.defaultSpawn();
+    if ((isGateOpen(this.progress) ? this.staticColliders : this.closedColliders).some((collider) => circleIntersectsAabb(clamped, PLAYER_RADIUS, collider))) return this.defaultSpawn();
     return { ...clamped, yaw: Number.isFinite(spawn.yaw) ? spawn.yaw : Math.PI / 2 };
   }
 }

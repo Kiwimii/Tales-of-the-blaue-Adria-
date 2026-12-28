@@ -4,6 +4,12 @@ Ein Wochenende am See in 3D. Öffne am Parkplatz den Kofferraum, finde die Reser
 
 Am Feuer entscheidest du, ob du den Platz frei erkundest oder sechs Spiele angehst. Ab 58 Punkten gilt eine Station als geschafft. Die Reihenfolge ist frei. Bereits erreichte Bestwerte zählen mit. Komm für die Siegerehrung zurück ans Feuer.
 
+## Der Platz
+
+Du startest im Nordosten bei der Rezeption. Hinter der Schranke führt der Rundweg links auf der Karte zum Taucherplatz. Das Strandtor verbindet das Camp mit der Blauen Adria. Am südlichen Ende des Strands liegt der Kiosk. Wenn du dich verläufst, tippe auf die Karte oder drücke M. Die große Karte zeigt die Ortsnamen.
+
+Die Karte orientiert sich am Luftbild, am Wegeplan und an der Stellplatzskizze. Abstände und einzelne Parzellen sind für das Spiel angenähert. Beim ersten Laden eines älteren Spielstands wird die Figur am Parkplatz oder bei bereits geöffneter Schranke am Taucherplatz abgesetzt. Aufgaben, Freunde und Bestwerte bleiben erhalten.
+
 ## Steuerung
 
 | Aktion | Tastatur und Maus | Touch |
@@ -42,7 +48,7 @@ Das Projekt verwendet Node.js ab Version 24. Nach `npm ci` startet `npm run dev`
 - `npm run build:standalone` erzeugt `dist/Tales-of-the-Blaue-Adria-3D.html`. Die Datei lässt sich direkt im Browser öffnen.
 - `npm run preview` zeigt den gebauten Webstand. Der Webserver muss den Pfad aus `vite.third-person.config.ts` bedienen.
 
-Die Webfassung liegt in `docs/third-person/`. Der Haupteinstieg und frühere Spieladressen leiten dorthin weiter. Der Build lädt keine 2D-Kampagne. Gemeinsame Spielregeln und Kartendaten liegen in `src/game/`. Ältere Quellen und Entwicklungsnotizen können noch frühere Versionen beschreiben.
+Die Webfassung liegt in `docs/third-person/`. Der Haupteinstieg und frühere Spieladressen leiten dorthin weiter. Der Build lädt keine 2D-Kampagne. Die aktuelle Spielkarte liegt in `src/third-person/sitePlan.ts`. Die gemeinsame Spiellogik liegt in `src/game/`. Ältere Quellen und Entwicklungsnotizen können noch frühere Versionen beschreiben.
 
 Spielstände bleiben im jeweiligen Browser. Die Offline-Datei und die Website teilen keinen Speicher. Alte 3D-Spielstände werden beim Laden ergänzt. Ein Neustart über „Von vorn beginnen“ löscht nach Bestätigung nur die beiden Speicherstände der 3D-Kampagne. Deine Trainingsrekorde bleiben erhalten.
 

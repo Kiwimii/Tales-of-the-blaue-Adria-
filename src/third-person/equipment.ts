@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { batchScenery } from './landscape';
-import { ARRIVAL_STORY_PLACEMENTS as points } from '../game/aerialCampgroundPlan';
+import { ARRIVAL_STORY_PLACEMENTS as points } from './sitePlan';
 import { planToWorld } from './worldModel';
 
 type Item = 'powerBox'|'cable'|'drinks'|'firstBeer'|'tents';

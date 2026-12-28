@@ -2,7 +2,7 @@ import { circleIntersectsAabb, type AabbCollider, type Point2 } from './collisio
 import { WORLD_BOUNDS as bounds, WORLD_SCALE } from './worldModel';
 
 export const PLAYER_RADIUS = .27;
-const step = .12;
+const step = WORLD_SCALE * 5;
 const columns = Math.round((bounds.maxX-bounds.minX) / step);
 const rows = Math.round((bounds.maxZ-bounds.minZ) / step);
 
@@ -32,11 +32,22 @@ export class CampNavigation {
   private gateClosed = false;
 
   constructor(private readonly obstacles: AabbCollider[], private readonly gate: AabbCollider) {
-    for(let i=0; i<this.field.length;i++){
+    // Rasterize each collider only inside its local bounding box.
+    const pad=PLAYER_RADIUS+.025;
+    for(let i=0;i<this.field.length;i++){
       const p=point(i);
-      if (p.x < bounds.minX+PLAYER_RADIUS || p.x > bounds.maxX-PLAYER_RADIUS ||
-          p.z < bounds.minZ+PLAYER_RADIUS || p.z > bounds.maxZ-PLAYER_RADIUS ||
-          obstacles.some(c=>circleIntersectsAabb(p,PLAYER_RADIUS+.012,c))) this.blocked[i]=1;
+      if(p.x<bounds.minX+pad || p.x>bounds.maxX-pad ||
+         p.z<bounds.minZ+pad || p.z>bounds.maxZ-pad) this.blocked[i]=1;
+    }
+    for(const c of obstacles) {
+      const left=Math.max(0,Math.floor((c.minX-pad-bounds.minX)/step));
+      const right=Math.min(columns-1,Math.floor((c.maxX+pad-bounds.minX)/step));
+      const top=Math.max(0,Math.floor((c.minZ-pad-bounds.minZ)/step));
+      const bottom=Math.min(rows-1,Math.floor((c.maxZ+pad-bounds.minZ)/step));
+      for(let y=top;y<=bottom;y++) for(let x=left;x<=right;x++){
+        const i=y*columns+x;
+        if(circleIntersectsAabb(point(i),pad,c)) this.blocked[i]=1;
+      }
     }
   }
 
@@ -75,7 +86,7 @@ export class CampNavigation {
       p.x=a.x+(b.x-a.x)*i/n;
       p.z=a.z+(b.z-a.z)*i/n;
       if(this.gateClosed && circleIntersectsAabb(p,PLAYER_RADIUS,this.gate)) return false;
-      for(const c of this.obstacles) if(circleIntersectsAabb(p,PLAYER_RADIUS,c)) return false;
+      for(const c of this.obstacles) if(circleIntersectsAabb(p,PLAYER_RADIUS+.006,c)) return false;
     }
     return true;
   }

@@ -236,3 +236,10 @@ button { color: inherit; }
   .mobile-action { right:10px; }
   .mobile-sprint { right:110px; }
 }
+
+/* The enlarged map also fits a phone held horizontally. */
+.minimap-card.expanded {
+  position: absolute; z-index: 24; top: 50%; left: 50%; bottom: auto; right: auto;
+  width: min(94vw, 124vh, 930px); transform: translate(-50%,-50%);
+  box-shadow: 0 0 0 160vmax rgba(7,25,26,.42), 0 12px 40px #081c1b66;
+}

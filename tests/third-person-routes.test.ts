@@ -3,7 +3,7 @@ import { THIRD_PERSON_CHARACTERS, THIRD_PERSON_INTERACTIONS } from '../src/third
 import { createGateCollider, createStaticColliders, FIRE_CIRCLE, planToWorld, WORLD_BOUNDS, WORLD_SCALE } from '../src/third-person/worldModel';
 import { CampNavigation, PLAYER_RADIUS, interactionRange } from '../src/third-person/navigation';
 import { moveCircle, circleIntersectsAabb } from '../src/third-person/collision';
-import { ARRIVAL_STORY_PLACEMENTS } from '../src/game/aerialCampgroundPlan';
+import { SPAWN, GATE, BEACH_GATE, FRIEND_CAMP_CENTER, CAMP_RETURN, AERIAL_WATER_POLYGONS, OBJECT_PLACEMENTS } from '../src/third-person/sitePlan';
 
 // Exercise the real movement resolver on a walkable grid. Teleporting to a quest
 // would also pass when its trigger is buried inside a building.
@@ -11,20 +11,20 @@ for (const open of [false, true]) {
   it('can walk to every available destination with the gate ' + (open ? 'open' : 'closed'), () => {
     const colliders = createStaticColliders();
     if (!open) colliders.push(createGateCollider());
-    const trunk = ARRIVAL_STORY_PLACEMENTS.trunk;
-    const spawn = planToWorld({x:trunk.x-145,y:trunk.y+10});
+    const spawn = planToWorld(SPAWN);
     const radius = PLAYER_RADIUS;
     expect(colliders.filter(c => circleIntersectsAabb(spawn,radius,c))).toEqual([]);
     const width = 260, height = 180, step = WORLD_SCALE * 10;
     const seen = new Uint8Array(width * height);
-    const queue = [161*width+75];
+    const sx=Math.round(SPAWN.x/10), sy=Math.round(SPAWN.y/10);
+    const queue = [sy*width+sx];
     const targets = [
       ...THIRD_PERSON_INTERACTIONS.filter(t => open || !t.requiresGate).map(t => ({id:t.id, ...planToWorld(t), reach:Math.max(.92,t.radius*WORLD_SCALE)})),
       ...(open ? THIRD_PERSON_CHARACTERS.map(t => ({ id:t.id, ...planToWorld(t),reach:1.25 })) : []),
     ];
     for (let cursor=0; cursor<queue.length && targets.length; cursor++) {
       const index = queue[cursor];
-      const p = {x:spawn.x+(index%width-75)*step,z:spawn.z+(Math.floor(index/width)-161)*step};
+      const p = {x:spawn.x+(index%width-sx)*step,z:spawn.z+(Math.floor(index/width)-sy)*step};
       for (let i=targets.length-1;i>=0;i--) {
         const t=targets[i];
         if (Math.hypot(p.x-t.x,p.z-t.z)<t.reach) targets.splice(i,1);
@@ -47,11 +47,11 @@ for (const open of [false, true]) {
 it('the highlighted paths can actually be followed with collision enabled', () => {
   const statics=createStaticColliders(), gate=createGateCollider();
   const nav=new CampNavigation(statics,gate);
-  let p=planToWorld({x:755,y:1610});
+  let p=planToWorld(SPAWN);
   for(const entry of [...THIRD_PERSON_INTERACTIONS,...THIRD_PERSON_CHARACTERS]){
     const target=planToWorld(entry);
     const reach=interactionRange('radius' in entry ? entry.radius : undefined);
-    const closed=['trunk','reservationBoard','gundula'].includes(entry.id);
+    const closed='radius' in entry && ['trunk','reservationBoard','gundula'].includes(entry.id);
     nav.setTarget(target,reach,closed);
     const colliders=closed?[...statics,gate]:statics;
     for(const next of nav.route(p)){
@@ -73,5 +73,35 @@ it('places all five friends around the actual fire and clear of furniture',()=>{
     const p=planToWorld(spot);
     expect(colliders.filter(c=>circleIntersectsAabb(p,PLAYER_RADIUS,c)),id).toEqual([]);
     expect(Math.hypot(center.x-p.x,center.z-p.z)).toBeLessThan(1.5);
+  }
+});
+
+it('seals the entire reception yard until permission is granted',()=>{
+  const colliders=createStaticColliders(), gate=createGateCollider();
+  const nav=new CampNavigation(colliders,gate);
+  for (const point of [CAMP_RETURN, FRIEND_CAMP_CENTER, BEACH_GATE]) {
+    const target=planToWorld(point);
+    nav.setTarget(target,1,true);
+    expect(nav.route(planToWorld(SPAWN))).toEqual([]);
+    nav.setTarget(target,1,false);
+    expect(nav.route(planToWorld(SPAWN)).length).toBeGreaterThan(0);
+  }
+  expect(circleIntersectsAabb(planToWorld(GATE),PLAYER_RADIUS,gate)).toBe(true);
+});
+
+it('keeps the southwest beach, campsite and northeast arrival in reference orientation',()=>{
+  expect(SPAWN.x).toBeGreaterThan(GATE.x);
+  expect(SPAWN.y).toBeLessThan(GATE.y);
+  expect(BEACH_GATE.x).toBeLessThan(GATE.x);
+  expect(OBJECT_PLACEMENTS['beach-kiosk'].x).toBeLessThan(FRIEND_CAMP_CENTER.x);
+  expect(OBJECT_PLACEMENTS['beach-kiosk'].y).toBeGreaterThan(FRIEND_CAMP_CENTER.y);
+  const lake=createStaticColliders().find(c=>c.id==='water:main-lake')!;
+  expect(circleIntersectsAabb(planToWorld({x:100,y:300}),PLAYER_RADIUS,lake)).toBe(true);
+  expect(circleIntersectsAabb(planToWorld({x:295,y:1000}),PLAYER_RADIUS,lake)).toBe(false);
+  expect(AERIAL_WATER_POLYGONS).toHaveLength(3);
+  for(const entry of [CAMP_RETURN,...THIRD_PERSON_CHARACTERS]){
+    const p=planToWorld(entry);
+    expect(createStaticColliders().filter(c=>circleIntersectsAabb(p,PLAYER_RADIUS,c)).map(c=>c.id),
+      'id' in entry?String(entry.id):'camp return').toEqual([]);
   }
 });

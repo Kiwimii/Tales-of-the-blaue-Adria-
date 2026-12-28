@@ -25,6 +25,7 @@ for (const path of ['index.html','next/index.html','lpc-main/index.html','lpc-te
 const javascript = scripts.map((file) => readFileSync(resolve(assetDirectory, file), 'utf8')).join('\n');
 const stylesheet = styles.map((file) => readFileSync(resolve(assetDirectory, file), 'utf8')).join('\n');
 for (const marker of [
+  'blaue-adria-weiherstrasse-1', 'Hotel Darstein', 'Jägerweiher', 'Taucherplatz',
   'tales-blaue-adria-third-person-progress-v1',
   'tales-blaue-adria-third-person-state-v1',
   'WOCHENENDE AM SEE',
@@ -47,6 +48,8 @@ for (const marker of ['.third-person-shell', '.objective-card', '.mobile-control
 for (const marker of ['raw.githubusercontent.com', 'cdn.jsdelivr.net', 'unpkg.com', 'fetch("http', "fetch('http"]) {
   assert(!javascript.includes(marker), `Third-person runtime unexpectedly depends on an external asset: ${marker}`);
 }
+assert(!javascript.includes('beach-strip') && !javascript.includes('arrival-drive'),
+  'The retired rectangular map must not be bundled into the 3D game.');
 const totalSize = scripts.reduce((sum, file) => sum + statSync(resolve(assetDirectory, file)).size, 0);
 assert(totalSize < 1_600_000, `Third-person JavaScript is unexpectedly large: ${Math.round(totalSize / 1024)} kB.`);
 console.log(`Third-person validation passed: ${Math.round(totalSize / 1024)} kB JavaScript, canonical world data, separate save keys, responsive controls and no external runtime assets.`);

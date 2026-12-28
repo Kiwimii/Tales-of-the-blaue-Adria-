@@ -1,3 +1,4 @@
+import { SITE_ID } from './sitePlan';
 export const THIRD_PERSON_PROGRESS_KEY = 'tales-blaue-adria-third-person-progress-v1';
 
 export const REUNION_IDS = ['andre', 'rene', 'lars', 'danny', 'gregor'] as const;
@@ -19,6 +20,7 @@ export interface ActivityResult {
 
 export interface ThirdPersonProgress {
   version: 1;
+  siteId?: string;
   questIndex: number;
   completedInteractions: string[];
   metFriends: ReunionId[];
@@ -44,11 +46,11 @@ export const ARRIVAL_QUEST: readonly QuestObjective[] = [
   },
   {
     id: 'taucherplatz', targetId: 'taucherplatz', kicker: 'ANKUNFT · 4/9', title: 'Zum Taucherplatz',
-    text: 'Folge dem Hauptweg bis zum Wagen am Zeltkreis.',
+    text: 'Durch die Schranke, dann rechts auf den Rundweg. Der Taucherplatz liegt am Strandtor.',
   },
   {
     id: 'powerBox', targetId: 'powerBox', kicker: 'ANKUNFT · 5/9', title: 'Strom vor Stimmung',
-    text: 'Verbinde den Stromkasten am östlichen Versorgungsrand.',
+    text: 'Verbinde den Stromkasten neben dem Zeltplatz.',
   },
   {
     id: 'drinks', targetId: 'drinks', kicker: 'ANKUNFT · 6/9', title: 'Die sensible Fracht',
@@ -71,6 +73,7 @@ export const ARRIVAL_QUEST: readonly QuestObjective[] = [
 export function createDefaultProgress(now = Date.now()): ThirdPersonProgress {
   return {
     version: 1,
+    siteId: SITE_ID,
     questIndex: 0,
     completedInteractions: [],
     metFriends: [],
@@ -100,7 +103,7 @@ export function normalizeProgress(value: unknown, now = Date.now()): ThirdPerson
   const metFriends = Array.isArray(input.metFriends)
     ? [...new Set(input.metFriends.filter((entry): entry is ReunionId => REUNION_IDS.includes(entry as ReunionId)))]
     : [];
-  const player = validPlayer(input.player) ? { x: input.player.x, z: input.player.z, yaw: input.player.yaw } : null;
+  const player = input.siteId === SITE_ID && validPlayer(input.player) ? { x: input.player.x, z: input.player.z, yaw: input.player.yaw } : null;
   const activityResults: Record<string, ActivityResult> = {};
   if (input.activityResults && typeof input.activityResults === 'object') {
     for (const [id, raw] of Object.entries(input.activityResults)) {
@@ -115,6 +118,7 @@ export function normalizeProgress(value: unknown, now = Date.now()): ThirdPerson
   }
   return {
     version: 1,
+    siteId: SITE_ID,
     questIndex: clampInteger(input.questIndex, 0, ARRIVAL_QUEST.length),
     completedInteractions,
     metFriends,
@@ -133,7 +137,7 @@ export function saveProgress(storage: Pick<Storage, 'setItem'>, progress: ThirdP
 
 export const CIRCUIT = [
   ['flipCup','Flip Cup am Zeltkreis'], ['hedge','In die Hecke brunsen'],
-  ['ronnyBattle','Frustduell gegen Ronny'], ['beerPong','Beer Pong auf der Festwiese'],
+  ['ronnyBattle','Frustduell gegen Ronny'], ['beerPong','Beer Pong auf der großen Zeltwiese'],
   ['maslHole','Komm ans Loch bei Masl'], ['flunkyball','Flunkyball am Strand'],
 ] as const;
 

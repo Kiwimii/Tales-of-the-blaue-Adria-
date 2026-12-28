@@ -1,12 +1,11 @@
 import {
-  AERIAL_NODES,
-  AERIAL_ROADS,
+  ROUTES, PITCHES, MAP_LABELS, GATE,
   AERIAL_SITE_POLYGONS,
   AERIAL_WATER_POLYGONS,
   NPC_PLACEMENTS,
   AERIAL_FENCE_SEGMENTS,
   type PlanPoint,
-} from '../game/aerialCampgroundPlan';
+} from './sitePlan';
 import { Arcade } from './games/arcade';
 import type { GameId, Round } from './games/round';
 import { ITEMS } from '../game/content';
@@ -269,9 +268,31 @@ export class ThirdPersonUi {
     arrow.hidden = !target || reachable;
     this.objectiveDistance.textContent = !target ? 'Freie Tour' : reachable ? 'Am Ziel' : distance.toFixed(1).replace('.', ',') + ' m';
     const context = this.minimapContext;
+    const expanded=this.minimap.closest('.minimap-card')!.classList.contains('expanded');
+    const scale=this.minimap.width/(expanded?415:280);
     const map = (point: PlanPoint) => ({ x: point.x / 2600 * this.minimap.width, y: point.y / 1800 * this.minimap.height });
     context.drawImage(this.terrain,0,0);
-    context.lineWidth = 1.25;
+    if(expanded) {
+      context.save();
+      context.textAlign='center';
+      context.textBaseline='middle';
+      const size=this.minimap.clientWidth<540?26:21;
+      for(const {point,text,water} of MAP_LABELS) {
+        const pos=map(point);
+        context.font=(water?'italic 600 ':'bold ')+size+'px system-ui, sans-serif';
+        context.lineJoin='round';
+        context.strokeStyle=water?'#1e6381':'#19382c';
+        context.fillStyle=water?'#cff2f6':'#fff9e6';
+        context.lineWidth=6;
+        context.strokeText(text,pos.x,pos.y);
+        context.fillText(text,pos.x,pos.y);
+      }
+      context.restore();
+    }
+    const gate=map(GATE);
+    context.fillStyle=document.documentElement.dataset.gateOpen==='true'?'#65f0ba':'#f7734d';
+    context.fillRect(gate.x-10,gate.y-3,20,6);
+    context.lineWidth = 1.25*scale;
     if (document.documentElement.dataset.gateOpen === 'true') {
       for (const point of THIRD_PERSON_INTERACTIONS) {
         if (point.kind !== 'minigame') continue;
@@ -280,13 +301,13 @@ export class ThirdPersonUi {
         context.fillStyle=won?'#ffdc76':'#73eed4';
         context.strokeStyle='#104340';
         context.beginPath();
-        context.arc(pos.x,pos.y,won?5:3.8,0,Math.PI*2);
+        context.arc(pos.x,pos.y,(won?4:3)*scale,0,Math.PI*2);
         context.fill();
         context.stroke();
         if(won){
           context.beginPath();
-          context.moveTo(pos.x-2.7,pos.y);context.lineTo(pos.x-.6,pos.y+2);
-          context.lineTo(pos.x+2.7,pos.y-2.1);context.stroke();
+          context.moveTo(pos.x-2.7*scale,pos.y);context.lineTo(pos.x-.6*scale,pos.y+2*scale);
+          context.lineTo(pos.x+2.7*scale,pos.y-2.1*scale);context.stroke();
         }
       }
     }
@@ -300,7 +321,7 @@ export class ThirdPersonUi {
     const width = this.minimap.width;
     const height = this.minimap.height;
     context.clearRect(0, 0, width, height);
-    context.fillStyle = '#243d30';
+    context.fillStyle = '#476644';
     context.fillRect(0, 0, width, height);
     const map = (point: PlanPoint): { x: number; y: number } => ({ x: point.x / 2600 * width, y: point.y / 1800 * height });
 
@@ -312,7 +333,7 @@ export class ThirdPersonUi {
         else context.lineTo(next.x, next.y);
       });
       context.closePath();
-      context.fillStyle = polygon.id.includes('beach') ? '#c7ad70' : polygon.id.includes('arrival') ? '#657169' : '#547b51';
+      context.fillStyle='#'+polygon.fill.toString(16).padStart(6,'0');
       context.fill();
     }
     for (const polygon of AERIAL_WATER_POLYGONS) {
@@ -327,47 +348,58 @@ export class ThirdPersonUi {
       context.fill();
     }
     context.lineCap = 'round';
-    for (const road of AERIAL_ROADS) {
-      const start = map(AERIAL_NODES[road.from]);
-      const end = map(AERIAL_NODES[road.to]);
+    context.lineJoin='round';
+    for (const road of ROUTES) {
       context.beginPath();
-      context.moveTo(start.x, start.y);
-      context.lineTo(end.x, end.y);
-      context.strokeStyle = road.surface === 'asphalt' ? '#4a5253' : road.surface === 'sand' ? '#dcc587' : '#a79a79';
-      context.lineWidth = Math.max(1, road.width / 2600 * width);
+      for(const point of road.points) {
+        const next=map(point);
+        context.lineTo(next.x,next.y);
+      }
+      context.strokeStyle=road.surface==='asphalt'?'#646e75':road.surface==='sand'?'#f4d89b':'#f4e3ba';
+      context.lineWidth=Math.max(2,road.width/2600*width);
       context.stroke();
     }
-
+    for (const plot of PITCHES) {
+      const pos=map(plot.center);
+      context.fillStyle='#739356';
+      context.fillRect(pos.x-11,pos.y-7,22,14);
+    }
     for (const [id,o] of Object.entries(CAMP_OBJECTS)) {
-      if (!o.width || !o.height || o.width < 70 || o.height < 50) continue;
-      const pos = map(o);
-      context.fillStyle = id.includes('tree') ? '#2c5438' : id.includes('tent') ? '#d99562' : '#613e2f';
-      context.fillRect(pos.x,pos.y,o.width/2600*width,o.height/1800*height);
+      if(o.width<18 && o.height<18) continue;
+      const pos=map(o);
+      const w=o.width/2600*width, h=o.height/1800*height;
+      context.fillStyle=id.includes('tree')||id.includes('hedge')?'#30573d':
+        id.includes('tent')?'#b55931':id.includes('camper')?'#f3edda':'#8c5440';
+      if(id.includes('tree')){
+        context.beginPath();context.arc(pos.x+w/2,pos.y+h/2,w/2,0,Math.PI*2);context.fill();
+      }else context.fillRect(pos.x,pos.y,w,h);
     }
     for (const fence of AERIAL_FENCE_SEGMENTS) {
-      const pos = map(fence);
-      context.fillStyle = '#3e362b';
-      context.fillRect(pos.x,pos.y,3,fence.height/1800*height);
+      const a=map(fence.a), b=map(fence.b);
+      context.strokeStyle=fence.id.startsWith('driveway')?'#f7d190':'#4b4330';context.lineWidth=2;
+      context.beginPath();context.moveTo(a.x,a.y);context.lineTo(b.x,b.y);context.stroke();
     }
     context.fillStyle = 'rgba(255,255,255,.72)';
     const met = new Set<string>(progress.metFriends);
     for (const [id,npc] of Object.entries(NPC_PLACEMENTS)) {
       const point = map(met.has(id) ? FIRE_CIRCLE[id] ?? npc : npc);
       context.beginPath();
-      context.arc(point.x, point.y, 1.6, 0, Math.PI * 2);
+      context.arc(point.x, point.y, 3.2, 0, Math.PI * 2);
       context.fill();
     }
 
   }
 
   private drawRoute(context:CanvasRenderingContext2D, map:(p:PlanPoint) => PlanPoint, player:{x:number; z:number}, yaw:number, target:Point2|null, route:Point2[]): void {
+    const scale=this.minimap.width/(this.minimap.closest('.expanded')?440:280);
     const origin = map(worldToPlan(player));
     if (target) {
       const point = map(worldToPlan(target));
       context.save();
-      context.setLineDash([3,4]);
-      context.strokeStyle = '#fff2b1';
-      context.lineWidth = 1.6;
+      context.setLineDash([3*scale,3*scale]);
+      context.strokeStyle = '#fff39a';
+      context.shadowColor='#362106';context.shadowBlur=4;
+      context.lineWidth = 1.6*scale;
       context.beginPath();
       context.moveTo(origin.x,origin.y);
       for (const step of route) {
@@ -378,9 +410,9 @@ export class ThirdPersonUi {
       context.stroke();
       context.restore();
       context.strokeStyle = '#ffdc73';
-      context.lineWidth = 2.5;
+      context.lineWidth = 2.5*scale;
       context.beginPath();
-      context.arc(point.x, point.y, 6, 0, Math.PI * 2);
+      context.arc(point.x, point.y, 6*scale, 0, Math.PI * 2);
       context.stroke();
     }
 
@@ -388,6 +420,7 @@ export class ThirdPersonUi {
     context.save();
     context.translate(playerPoint.x, playerPoint.y);
     context.rotate(-yaw);
+    context.scale(scale,scale);
     context.strokeStyle = '#10201d';
     context.lineWidth = 3;
     context.fillStyle = '#fff4c2';
@@ -469,7 +502,7 @@ function shell(): string {
       </aside>
 
       <aside class="minimap-card">
-        <canvas id="minimap" width="280" height="194" aria-label="Karte des Campingplatzes"></canvas>
+        <canvas id="minimap" width="1040" height="720" aria-label="Karte des Campingplatzes"></canvas>
         <span>M · KARTE &nbsp; ◆ ZIEL &nbsp; <em>● SPIELE</em></span>
       </aside>
 
