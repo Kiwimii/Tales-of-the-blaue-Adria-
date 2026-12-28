@@ -1,3 +1,4 @@
+import { shell, icon } from './shell';
 import {
   ROUTES, PITCHES, MAP_LABELS, GATE,
   AERIAL_SITE_POLYGONS,
@@ -24,6 +25,8 @@ export interface DialogueChoice {
 
 export interface UiEvents {
   action: () => void;
+  walk: () => void;
+  refreshMap: () => void;
   cycle: () => void;
   face: () => void;
   menu: () => void;
@@ -37,7 +40,7 @@ export class ThirdPersonUi {
   readonly canvas: HTMLCanvasElement;
   readonly joystick: HTMLElement;
   readonly joystickKnob: HTMLElement;
-  readonly lookZone: HTMLElement;
+  readonly cover: HTMLElement;
   readonly actionButton: HTMLButtonElement;
   readonly sprintButton: HTMLButtonElement;
   readonly menuButton: HTMLButtonElement;
@@ -50,7 +53,13 @@ export class ThirdPersonUi {
   private readonly terrain = document.createElement('canvas');
   private readonly clock: HTMLElement;
   private readonly condition: HTMLElement;
-  private readonly interactionPrompt: HTMLElement;
+  private readonly bag: HTMLElement;
+  private readonly mapCard: HTMLElement;
+  private readonly hud: HTMLElement;
+  private walking = false;
+  private objective: QuestObjective | null = null;
+  private interaction: { id: string; label: string } | null = null;
+  private choiceCount = 0;
   private readonly interactionLabel: HTMLElement;
   private readonly toast: HTMLElement;
   private readonly live: HTMLElement;
@@ -58,7 +67,6 @@ export class ThirdPersonUi {
   private readonly minimapContext: CanvasRenderingContext2D;
   private readonly meters: Record<string, HTMLElement>;
   private readonly inventory: HTMLElement;
-  private readonly startOverlay: HTMLElement;
   private readonly startCopy: HTMLElement;
   private readonly dialog: HTMLElement;
   private readonly dialogKicker: HTMLElement;
@@ -73,7 +81,7 @@ export class ThirdPersonUi {
     this.canvas = required(root, '#third-person-canvas', HTMLCanvasElement);
     this.joystick = required(root, '#mobile-joystick', HTMLElement);
     this.joystickKnob = required(root, '#mobile-joystick-knob', HTMLElement);
-    this.lookZone = required(root, '#mobile-look-zone', HTMLElement);
+    this.cover = required(root, '#start-overlay', HTMLElement);
     this.actionButton = required(root, '#mobile-action', HTMLButtonElement);
     this.sprintButton = required(root, '#mobile-sprint', HTMLButtonElement);
     this.menuButton = required(root, '#open-menu', HTMLButtonElement);
@@ -84,7 +92,9 @@ export class ThirdPersonUi {
     this.bearing = required(root, '#bearing', HTMLElement);
     this.clock = required(root, '#hud-clock', HTMLElement);
     this.condition = required(root, '#hud-condition', HTMLElement);
-    this.interactionPrompt = required(root, '#interaction-prompt', HTMLElement);
+    this.bag = required(root, '#bag-overlay', HTMLElement);
+    this.mapCard = required(root, '.minimap-card', HTMLElement);
+    this.hud = required(root, '#hud', HTMLElement);
     this.interactionLabel = required(root, '#interaction-label', HTMLElement);
     this.toast = required(root, '#toast', HTMLElement);
     this.live = required(root, '#aria-live', HTMLElement);
@@ -93,7 +103,6 @@ export class ThirdPersonUi {
     if (!minimapContext) throw new Error('Minimap canvas context unavailable.');
     this.minimapContext = minimapContext;
     this.inventory = required(root, '#quick-inventory', HTMLElement);
-    this.startOverlay = required(root, '#start-overlay', HTMLElement);
     this.startCopy = required(root, '#start-copy', HTMLElement);
     this.dialog = required(root, '#dialog-overlay', HTMLElement);
     this.dialogKicker = required(root, '#dialog-kicker', HTMLElement);
@@ -120,7 +129,39 @@ export class ThirdPersonUi {
     required(root, '#menu-resume', HTMLButtonElement).addEventListener('click', () => this.hideMenu());
     required(root, '#menu-reset', HTMLButtonElement).addEventListener('click', events.reset);
     required(root, '#dialog-close', HTMLButtonElement).addEventListener('click', () => this.hideDialog());
-    this.minimap.addEventListener('click', () => this.toggleMap());
+    for (const id of ['#minimap', '#start-map', '#open-map', '#map-close']) {
+      required(root, id, HTMLElement).addEventListener('click', () => this.toggleMap());
+    }
+    this.minimap.addEventListener('keydown', event => {
+      if (['Enter', 'Space'].includes(event.code)) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.toggleMap();
+      }
+    });
+    this.mapCard.addEventListener('click', event => {
+      if (event.target === this.mapCard && this.mapOpen) this.toggleMap();
+    });
+    required(root, '#map-go', HTMLButtonElement).addEventListener('click', () => {
+      this.toggleMap();
+      events.walk();
+    });
+    required(root, '#go-instead', HTMLButtonElement).addEventListener('click', events.walk);
+    for (const id of ['#open-bag', '#bag-close']) {
+      required(root, id, HTMLButtonElement).addEventListener('click', () => this.toggleBag());
+    }
+    this.bag.addEventListener('click', e => { if (e.target === this.bag) this.toggleBag(); });
+    window.addEventListener('keydown', event => {
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.code === 'KeyB' && (this.bagOpen || !this.isModalOpen)) this.toggleBag();
+      if (event.code === 'KeyM' && (this.mapOpen || !this.cover.hidden && this.dialog.hidden && !this.arcade.openNow)) {
+        event.stopImmediatePropagation();
+        this.toggleMap();
+      }
+    });
+    window.addEventListener('resize', () => {
+      if (this.mapOpen) this.events.refreshMap();
+    });
     required(root, '#cycle-action', HTMLButtonElement).addEventListener('click', events.cycle);
     required(root, '#face-objective', HTMLButtonElement).addEventListener('click', events.face);
     const quality = required(root, '#quality', HTMLSelectElement);
@@ -135,33 +176,64 @@ export class ThirdPersonUi {
   }
 
   get isModalOpen(): boolean {
-    return !this.dialog.hidden || this.arcade.openNow || !this.menu.hidden || !this.startOverlay.hidden;
+    return this.mapOpen || this.bagOpen || !this.dialog.hidden || this.arcade.openNow || !this.menu.hidden || !this.cover.hidden;
+  }
+
+  private get mapOpen(): boolean { return this.mapCard.classList.contains('expanded'); }
+  get bagOpen(): boolean { return !this.bag.hidden; }
+
+  private toggleBag(): void {
+    this.bag.hidden = !this.bag.hidden;
+    this.events.modalChange(this.isModalOpen);
+    (this.bagOpen ? required(this.bag, '#bag-close', HTMLButtonElement) : this.canvas).focus();
   }
 
   toggleMap(): void {
-    this.minimap.closest('.minimap-card')?.classList.toggle('expanded');
+    if (!this.mapOpen && this.cover.hidden && this.isModalOpen) return;
+    this.mapCard.classList.toggle('expanded');
+    this.mapCard.setAttribute('role', this.mapOpen ? 'dialog' : 'complementary');
+    this.mapCard.setAttribute('aria-modal', String(this.mapOpen));
+    this.minimap.setAttribute('aria-label', this.mapOpen ? 'Platzplan schließen' : 'Platzplan vergrößern');
+    this.events.modalChange(this.isModalOpen);
+    this.events.refreshMap();
+    if (this.mapOpen) required(this.mapCard, '#map-close', HTMLButtonElement).focus();
+    else if (!this.cover.hidden) required(this.cover, '#start-map', HTMLButtonElement).focus();
+    else this.canvas.focus();
+  }
+
+  // Keep the focus inside the visible layer, including nested reset prompts.
+  syncLayers(): void {
+    const active = [this.dialog, document.getElementById('activity-overlay')!, this.bag,
+      this.menu, ...(this.mapOpen ? [this.mapCard] : []), this.cover].find(layer => !layer.hidden);
+    for (const layer of [this.hud, this.mapCard, this.cover, this.menu, this.bag, this.canvas]) {
+      layer.inert = !!active && active !== layer;
+    }
   }
 
   handleEscape(): boolean {
     if (this.arcade.openNow) { this.arcade.close(); return true; }
-    if (!this.dialog.hidden) { this.hideDialog(); return true; }
+    if (!this.dialog.hidden) { if (!this.hud.hidden) this.hideDialog(); return true; }
+    if (this.bagOpen) { this.toggleBag(); return true; }
+    if (this.mapOpen) { this.toggleMap(); return true; }
     if (!this.menu.hidden) { this.hideMenu(); return true; }
     return false;
   }
 
   showStart(hasSave: boolean): void {
     this.startCopy.textContent = hasSave
-      ? 'Dein Zeltplatz wartet. Mach dort weiter, wo du aufgehört hast.'
-      : 'Fünf Freunde, eine Reservierung und eine Schranke, die erst einmal zu bleibt.';
-    required(this.startOverlay, '#start-3d', HTMLButtonElement).textContent = hasSave ? 'Weiterspielen' : 'Wochenende starten';
-    required(this.startOverlay, '#start-reset', HTMLButtonElement).hidden = !hasSave;
-    this.startOverlay.hidden = false;
+      ? 'Weiter mit „' + this.objectiveTitle.textContent + '“'
+      : 'Fünf Freunde, ein See und eine Schranke, die erst mal zu bleibt.';
+    required(this.cover, '#start-3d span', HTMLElement).textContent = hasSave ? 'Weiterspielen' : 'Wochenende starten';
+    required(this.hud, '.touch-help', HTMLElement).hidden = hasSave;
+    required(this.cover, '#start-reset', HTMLButtonElement).hidden = !hasSave;
+    this.cover.hidden = false;
     this.events.modalChange(true);
-    required(this.startOverlay, '#start-3d', HTMLButtonElement).focus({preventScroll:true});
+    required(this.cover, '#start-3d', HTMLButtonElement).focus({preventScroll:true});
   }
 
   hideStart(): void {
-    this.startOverlay.hidden = true;
+    this.cover.hidden = true;
+    window.setTimeout(() => { required(this.hud, '.touch-help', HTMLElement).hidden = true; }, 5400);
     this.events.modalChange(this.isModalOpen);
     this.canvas.focus();
   }
@@ -173,30 +245,52 @@ export class ThirdPersonUi {
       this.drawTerrain(progress);
       this.terrain.dataset.friends = mapKey;
     }
+    if (this.objective?.id !== objective.id) {
+      this.objective = objective;
+      this.live.textContent = objective.title;
+      this.renderActions();
+    }
     this.objectiveKicker.textContent = objective.kicker;
+    required(this.mapCard, '#map-title', HTMLElement).textContent = objective.title;
     this.objectiveTitle.textContent = objective.title;
-    this.objectiveText.textContent = objective.text;
+    if (!this.mapOpen) this.objectiveText.textContent = objective.text;
     this.clock.textContent = `TAG ${snapshot.day} · ${snapshot.clockLabel}`;
-    this.condition.textContent = snapshot.conditionLabel.toUpperCase();
+    this.condition.textContent = this.clock.textContent + ' · ' + snapshot.conditionLabel.toUpperCase();
     setMeter(this.meters.energy, snapshot.needs.energy, `${Math.round(snapshot.needs.energy)} %`);
     setMeter(this.meters.thirst, snapshot.needs.thirst, `${Math.round(snapshot.needs.thirst)} %`, true);
     setMeter(this.meters.bladder, snapshot.needs.bladder, `${Math.round(snapshot.needs.bladder)} %`, true);
     setMeter(this.meters.alcohol, snapshot.needs.alcohol, `${Math.round(snapshot.needs.alcohol)} %`, true);
     this.meters.highness.hidden=snapshot.needs.highness<.5;
-    setMeter(this.meters.highness,snapshot.needs.highness,Math.round(snapshot.needs.highness)+' %');
+    setMeter(this.meters.highness,snapshot.needs.highness,Math.round(snapshot.needs.highness)+' %', true);
+    required(this.hud, '#open-bag', HTMLElement).classList.toggle('warning',
+      Object.values(this.meters).some(meter => !meter.hidden && meter.dataset.warning === 'true'));
     this.renderInventoryCounts(snapshot.inventory);
     document.documentElement.dataset.gateOpen = progress.questIndex >= 3 ? 'true' : 'false';
   }
 
   setInteraction(interaction: ThirdPersonInteraction | { id: string; label: string } | null, count = 0): void {
-    required(document, '#cycle-action', HTMLButtonElement).hidden = count < 2;
-    const visible = Boolean(interaction);
-    this.interactionPrompt.hidden = !visible;
-    this.actionButton.disabled = !visible;
-    this.actionButton.classList.toggle('ready', visible);
-    const label = interaction?.label ?? 'Nichts in Reichweite';
-    this.interactionLabel.textContent = label;
-    this.actionButton.querySelector('span')!.textContent = visible ? label : 'AKTION';
+    this.interaction = interaction;
+    this.choiceCount = count;
+    this.renderActions();
+  }
+
+  setWalking(active: boolean): void {
+    if (active === this.walking) return;
+    this.walking = active;
+    this.renderActions();
+  }
+
+  private renderActions(): void {
+    const target = this.objective?.targetId;
+    const nearby = this.interaction;
+    const ready = nearby && nearby.id === target;
+    required(this.hud, '#cycle-action', HTMLButtonElement).hidden = this.walking || this.choiceCount < 2;
+    required(this.hud, '#go-instead', HTMLButtonElement).hidden = this.walking || !nearby || !target || !!ready;
+    this.actionButton.hidden = !this.walking && !nearby && !target;
+    this.actionButton.classList.toggle('walking', this.walking);
+    this.interactionLabel.textContent = this.walking ? 'Anhalten' : nearby?.label ?? 'Zum Ziel laufen';
+    required(this.actionButton, '#action-icon', HTMLElement).innerHTML = icon(this.walking ? 'stop' : nearby ? 'arrow' : 'route');
+    required(this.hud, '#face-objective', HTMLButtonElement).hidden = !target;
   }
 
   showToast(message: string, tone: 'good' | 'warn' | 'neutral' = 'neutral'): void {
@@ -237,7 +331,7 @@ export class ThirdPersonUi {
     this.dialog.hidden = true;
     this.events.modalChange(this.isModalOpen);
     if (!this.menu.hidden) required(this.menu,'#menu-resume',HTMLButtonElement).focus();
-    else if (!this.startOverlay.hidden) required(this.startOverlay,'#start-3d',HTMLButtonElement).focus();
+    else if (!this.cover.hidden) required(this.cover,'#start-3d',HTMLButtonElement).focus();
     else this.canvas.focus();
   }
 
@@ -268,18 +362,25 @@ export class ThirdPersonUi {
     arrow.hidden = !target || reachable;
     this.objectiveDistance.textContent = !target ? 'Freie Tour' : reachable ? 'Am Ziel' : distance.toFixed(1).replace('.', ',') + ' m';
     const context = this.minimapContext;
-    const expanded=this.minimap.closest('.minimap-card')!.classList.contains('expanded');
-    const scale=this.minimap.width/(expanded?415:280);
+    const expanded = this.mapOpen;
+    if (expanded) {
+      this.objectiveText.textContent = reachable && this.cover.hidden
+        ? 'Du bist am Ziel. Schließe die Karte, um die Aktion auszuführen.'
+        : this.objective?.text ?? '';
+      required(this.mapCard, '#map-go', HTMLButtonElement).hidden = !this.cover.hidden || !target || reachable;
+      this.mapCard.classList.toggle('no-target', !target);
+    }
+    const scale=this.minimap.width/(expanded ? (this.minimap.clientWidth<500 ? 345 : 450) : 240);
     const map = (point: PlanPoint) => ({ x: point.x / 2600 * this.minimap.width, y: point.y / 1800 * this.minimap.height });
     context.drawImage(this.terrain,0,0);
     if(expanded) {
       context.save();
       context.textAlign='center';
       context.textBaseline='middle';
-      const size=this.minimap.clientWidth<540?26:21;
+      const size=this.minimap.clientWidth<540?29:21;
       for(const {point,text,water} of MAP_LABELS) {
         const pos=map(point);
-        context.font=(water?'italic 600 ':'bold ')+size+'px system-ui, sans-serif';
+        context.font=(water?'italic 600 ':'bold ')+size+'px DM Sans, sans-serif';
         context.lineJoin='round';
         context.strokeStyle=water?'#1e6381':'#19382c';
         context.fillStyle=water?'#cff2f6':'#fff9e6';
@@ -409,6 +510,12 @@ export class ThirdPersonUi {
       context.lineTo(point.x,point.y);
       context.stroke();
       context.restore();
+      context.fillStyle = '#ffcd53';
+      context.strokeStyle = '#563916';
+      context.beginPath();
+      context.arc(point.x,point.y,7*scale,0,Math.PI*2);
+      context.fill();
+      context.stroke();
       context.strokeStyle = '#ffdc73';
       context.lineWidth = 2.5*scale;
       context.beginPath();
@@ -421,9 +528,9 @@ export class ThirdPersonUi {
     context.translate(playerPoint.x, playerPoint.y);
     context.rotate(-yaw);
     context.scale(scale,scale);
-    context.strokeStyle = '#10201d';
+    context.strokeStyle = '#073448';
     context.lineWidth = 3;
-    context.fillStyle = '#fff4c2';
+    context.fillStyle = '#fffefa';
     context.beginPath();
     context.moveTo(0, -6);
     context.lineTo(4.3, 4.5);
@@ -435,7 +542,11 @@ export class ThirdPersonUi {
   }
 
   showWebGlFailure(message: string): void {
-    this.showDialogue('TECHNISCHER HINWEIS', '3D konnte nicht gestartet werden', message, [
+    this.cover.hidden = true;
+    this.hud.hidden = true;
+    this.mapCard.hidden = true;
+    required(this.dialog, '#dialog-close', HTMLButtonElement).hidden = true;
+    this.showDialogue('TECHNISCHER HINWEIS', '3D braucht WebGL 2', 'Öffne das Spiel in einem aktuellen Browser mit eingeschalteter Grafikbeschleunigung. ' + (message.includes('verloren') ? message : ''), [
       { label: 'Mit reduzierter Grafik neu laden', tone: 'primary', action: () => {
         const url = new URL(location.href);
         url.searchParams.set('quality', 'low');
@@ -454,9 +565,14 @@ export class ThirdPersonUi {
       button.title = `${item.label}: ${item.description}`;
       const icon = document.createElement('span');
       icon.textContent = item.icon;
+      const title = document.createElement('span');
+      title.textContent = item.label;
+      const description = document.createElement('small');
+      description.textContent = item.description;
+      title.append(description);
       const count = document.createElement('b');
       count.textContent = '0';
-      button.append(icon, count);
+      button.append(icon, title, count);
       button.addEventListener('click', () => this.events.useItem(item.id));
       this.inventory.append(button);
     }
@@ -467,101 +583,10 @@ export class ThirdPersonUi {
       const count = inventory[button.dataset.item ?? ''] ?? 0;
       button.disabled = count <= 0;
       const label = button.querySelector('b');
-      if (label) label.textContent = String(count);
+      if (label) label.textContent = String(count) + '×';
     });
   }
 
-}
-
-function shell(): string {
-  return `
-    <main class="third-person-shell">
-      <canvas id="third-person-canvas" tabindex="0" aria-label="3D-Spielwelt"></canvas>
-      <div class="world-vignette" aria-hidden="true"></div>
-      <div id="mobile-look-zone" class="mobile-look-zone" aria-hidden="true"></div>
-
-      <header class="top-hud">
-        <div class="brand-card"><span>TALES OF THE</span><strong>BLAUE ADRIA</strong><small>WOCHENENDE AM SEE</small></div>
-        <section class="objective-card" aria-labelledby="objective-title">
-          <div><span id="objective-kicker">ANKUNFT</span><button type="button" id="face-objective" title="Weg anzeigen und Kamera ausrichten (F)"><i id="bearing">↑</i><b id="objective-distance">—</b></button></div>
-          <h1 id="objective-title">Campingplatz wird geladen</h1>
-          <p id="objective-text">Die Schranke sammelt noch Argumente.</p>
-        </section>
-        <div class="status-card"><strong id="hud-clock">TAG 1 · 07:00</strong><span id="hud-condition">STABIL</span><button id="open-menu" type="button" aria-label="Spielmenü öffnen">☰</button></div>
-      </header>
-
-      <aside class="left-hud">
-        <section class="needs-card" aria-label="Körperzustand">
-          ${meter('energy', 'ENERGIE', '⚡')}
-          ${meter('thirst', 'DURST', '💧')}
-          ${meter('bladder', 'BLASE', '◉')}
-          ${meter('alcohol', 'PEGEL', '🍺')}
-          ${meter('highness', 'BREIT', '☁')}
-        </section>
-        <div id="quick-inventory" class="quick-inventory" aria-label="Schnellinventar"></div>
-      </aside>
-
-      <aside class="minimap-card">
-        <canvas id="minimap" width="1040" height="720" aria-label="Karte des Campingplatzes"></canvas>
-        <span>M · KARTE &nbsp; ◆ ZIEL &nbsp; <em>● SPIELE</em></span>
-      </aside>
-
-      <div id="interaction-prompt" class="interaction-prompt" hidden>
-        <kbd>E</kbd><div><small>INTERAGIEREN</small><strong id="interaction-label">Aktion</strong></div>
-      </div>
-      <button id="cycle-action" type="button" hidden>↻ Wechseln <kbd>R</kbd></button>
-      <div class="desktop-help"><span>WASD</span> Bewegen <span>MAUSZUG</span> Kamera <span>SHIFT</span> Sprinten <span>E</span> Aktion <span>F</span> Weg <span>M</span> Karte</div>
-
-      <div class="mobile-controls" aria-label="Mobile Spielsteuerung">
-        <div id="mobile-joystick" class="mobile-joystick"><i id="mobile-joystick-knob"></i></div>
-        <button id="mobile-sprint" class="mobile-sprint" type="button"><b>↟</b><span>SPRINT</span></button>
-        <button id="mobile-action" class="mobile-action" type="button" disabled><b>E</b><span>AKTION</span></button>
-      </div>
-
-      <div id="toast" class="toast" role="status"></div>
-      <div id="aria-live" class="sr-only" aria-live="polite"></div>
-
-      <section id="start-overlay" class="modal-backdrop start-overlay" role="dialog" aria-modal="true">
-        <article class="start-panel">
-          <p class="eyebrow">WOCHENENDE AM SEE</p>
-          <h2><span>Tales of the</span>Blaue Adria</h2>
-          <p id="start-copy"></p>
-          <button id="start-3d" class="primary" type="button">Wochenende starten</button>
-          <div class="start-links"><button id="start-games" type="button">Minispiele</button><button id="start-reset" type="button" hidden>Von vorn beginnen</button></div>
-        </article>
-      </section>
-
-      <section id="dialog-overlay" class="modal-backdrop" role="dialog" aria-modal="true" hidden>
-        <article class="dialog-panel">
-          <button id="dialog-close" class="modal-close" type="button" aria-label="Dialog schließen">×</button>
-          <p id="dialog-kicker" class="eyebrow">GESPRÄCH</p>
-          <h2 id="dialog-title">Titel</h2>
-          <p id="dialog-text" class="dialog-copy">Text</p>
-          <div id="dialog-choices" class="dialog-choices"></div>
-        </article>
-      </section>
-
-      <section id="activity-overlay" role="dialog" aria-modal="true" aria-label="Minispiele" hidden></section>
-
-      <section id="menu-overlay" class="modal-backdrop" role="dialog" aria-modal="true" hidden>
-        <article class="menu-panel">
-          <p class="eyebrow">PAUSE</p>
-          <h2>Am See bleibt die Zeit stehen.</h2>
-          <p>Dein Fortschritt wird auf diesem Gerät gespeichert.</p>
-          <div class="guide">Gehe zum goldenen Pfeil. Tippe auf die Entfernung oder drücke F, um den Weg einzublenden. Türkis markiert offene Spiele. Ein goldener Haken zeigt gewonnene Stationen.</div>
-          <button id="menu-resume" class="primary" type="button">Weiterspielen</button>
-          <button id="menu-games" type="button">Minispiele trainieren</button>
-          <label>Grafik beim Neuladen
-            <select id="quality"><option value="auto">Automatisch</option><option value="high">Hohe Qualität</option><option value="low">Sparsam</option></select>
-          </label>
-          <button id="menu-reset" class="danger-link" type="button">Von vorn beginnen</button>
-        </article>
-      </section>
-    </main>`;
-}
-
-function meter(id: string, label: string, icon: string): string {
-  return `<div class="need-row" data-meter="${id}"><span>${icon}</span><div><small>${label}</small><i><b></b></i></div><strong>0 %</strong></div>`;
 }
 
 function setMeter(root: HTMLElement, value: number, label: string, inverse = false): void {

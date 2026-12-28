@@ -1,7 +1,5 @@
 /* Keep the playing surface visible. The same canvas renders the world and each station. */
 .third-person-shell:has(#activity-overlay:not([hidden])) > :not(#activity-overlay,#third-person-canvas) { display:none !important; }
-#start-games,#menu-games { border:1px solid #ffdc9459; background:#0b2529bd; text-decoration:none; padding:11px 20px; font-size:14px; color:#ffe8b7; border-radius:11px; font-weight:750; cursor:pointer; }
-#start-games:hover,#menu-games:hover { background:#295657; }
 #activity-overlay {
   position:absolute; inset:0; z-index:200; overflow:hidden; color:#fff5da;
   --pad:clamp(12px,2.4vw,36px); --ink:#0c282d; --sun:#ffd370;
@@ -18,7 +16,7 @@
 .arc-top { position:absolute; left:max(var(--pad),env(safe-area-inset-left)); top:max(var(--pad),env(safe-area-inset-top)); right:calc(max(var(--pad),env(safe-area-inset-right)) + 113px); display:flex; justify-content:space-between; align-items:start; gap:12px; pointer-events:none; }
 .arc-name,.arc-record,#arc-progress { border-radius:16px; display:flex; align-items:center; background:var(--deep); border:1px solid #f7e5b738; padding:12px 17px; box-shadow:0 6px 26px #05182421; }
 .arc-name { gap:14px; }
-.arc-name h2 { font:700 clamp(19px,2.3vw,31px)/1.07 Georgia,serif; margin:4px 0 0; letter-spacing:-.03em; }
+.arc-name h2 { font:700 clamp(19px,2.3vw,31px)/1.07 Fraunces,Georgia,serif; margin:4px 0 0; letter-spacing:-.03em; }
 #arc-icon { color:var(--sun); display:flex; }
 #arc-icon svg { width:42px; }
 .arc-caption,.arc-top small,.arc-grid small { display:block; font-size:11px; line-height:1.26; color:var(--sun); letter-spacing:.14em; text-transform:uppercase; font-weight:850; }
@@ -33,7 +31,7 @@
 .arc-console { position:absolute; bottom:max(var(--pad),env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:min(770px,94%); display:flex; align-items:center; justify-content:space-between; gap:24px; padding:19px 22px; background:var(--deep); border:1px solid #ffe6b44d; border-radius:21px; box-shadow:0 12px 40px #04122059; touch-action:none; }
 .arc-message { flex:1; min-width:0; }
 .arc-message p { font-size:clamp(13px,1.15vw,16px); line-height:1.42; margin:5px 0 0; color:#f2f3e7; }
-.arc-message strong { display:block; font:700 clamp(20px,2vw,28px)/1.12 Georgia,serif; color:var(--cream); margin-top:5px; }
+.arc-message strong { display:block; font:700 clamp(20px,2vw,28px)/1.12 Fraunces,Georgia,serif; color:var(--cream); margin-top:5px; }
 .arc-message [data-tone="warn"] { color:#ffaf8a; }
 .arc-message [data-tone="good"] { color:#95efbe; }
 .arc-message :empty,.arc-controls:not(:has(button:not([hidden]),.timing-track:not([hidden]))) { display:none; }
@@ -55,7 +53,7 @@
 #activity-overlay:is([data-phase=aim],[data-phase=flip],[data-phase=relieve],[data-phase=draw],[data-phase=sprint]) .arc-play { cursor:crosshair; }
 #activity-overlay:is([data-phase=sprint],[data-phase=draw],[data-phase=relieve]):not([data-paused=true]) .arc-console { pointer-events:none; }
 #activity-overlay[data-game=ronnyBattle] #arc-progress span { display:flex; align-items:center; gap:5px; font-size:12px; font-weight:750; }
-#activity-overlay[data-game=ronnyBattle] #arc-progress i { font:italic 600 14px Georgia,serif; color:#ffe29e; }
+#activity-overlay[data-game=ronnyBattle] #arc-progress i { font:italic 600 14px Fraunces,Georgia,serif; color:#ffe29e; }
 #activity-overlay[data-game=ronnyBattle] #arc-progress b { background:#8be8d5; border:none; color:var(--ink); }
 #activity-overlay[data-game=ronnyBattle] #arc-progress span+ i +span b { background:#ff9f87; }
 #activity-overlay[data-game=flunkyball] #arc-progress { font-size:13px; font-weight:800; white-space:nowrap; }
@@ -63,7 +61,7 @@
 #activity-overlay[data-paused=true] .arc-console { bottom:50%; transform:translate(-50%,50%); }
 .arc-gallery { position:absolute; inset:0; padding:clamp(28px,5vh,72px) max(5vw,22px) 25px; overflow-y:auto; touch-action:pan-y; background:radial-gradient(ellipse at 82% 18%,#26595978,transparent 65%),linear-gradient(115deg,#06191ffc,#0d3134df); backdrop-filter:blur(12px); }
 .arc-gallery > * { width:min(1030px,100%); margin-inline:auto; }
-.arc-gallery h2 { margin-block:8px; color:#ffedc8; font:700 clamp(38px,5.3vw,67px)/1 Georgia,serif; letter-spacing:-.04em; }
+.arc-gallery h2 { margin-block:8px; color:#ffedc8; font:700 clamp(38px,5.3vw,67px)/1 Fraunces,Georgia,serif; letter-spacing:-.04em; }
 .arc-gallery p { color:#c1dad8; line-height:1.45; margin-block:7px 19px; font-size:15px; }
 .arc-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:15px; }
 .arc-grid button { --accent:#ffaf75; position:relative; isolation:isolate; display:flex; flex-direction:column; justify-content:space-between; align-items:start; min-height:clamp(184px,33vh,268px); text-align:left; color:#fff0d3; border:1px solid #d5f7ea54; border-radius:20px; padding:14px 18px; overflow:hidden; background:#0b252a; box-shadow:0 6px 26px #0003; }
@@ -82,7 +80,7 @@
 @media (prefers-reduced-motion:no-preference) { .arc-grid button:hover::before { transform:scale(1.05); } }
 .arc-grid svg { width:38px; padding:5px; background:#0b262ad9; color:var(--accent); border-radius:11px; }
 .arc-grid small { color:var(--accent); font-size:10px; text-shadow:0 1px 5px #000; }
-.arc-grid b { display:block; font:700 clamp(18px,2.1vw,27px)/1.12 Georgia,serif; margin:4px 0; text-shadow:0 1px 6px #0007; }
+.arc-grid b { display:block; font:700 clamp(18px,2.1vw,27px)/1.12 Fraunces,Georgia,serif; margin:4px 0; text-shadow:0 1px 6px #0007; }
 .arc-grid em { font-size:12px; font-style:normal; color:#bfd5ce; }
 @media (max-width:920px) {
   .arc-record { display:none; }

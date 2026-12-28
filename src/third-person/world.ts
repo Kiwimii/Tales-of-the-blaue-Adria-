@@ -1,9 +1,11 @@
+import { domeTent, caravan, estate } from './campingModels';
 import * as THREE from 'three';
 import { batchScenery, buildHorizon, campsiteGround } from './landscape';
 import type { Point2 } from './collision';
 import { campingEquipment, laidCable } from './equipment';
 import { games, type GameId } from './games/round';
 import type { ThirdPersonProgress } from './progression';
+import { grove, treeFrame } from './grove';
 import { camper } from './camper';
 import {
   AERIAL_WATER_POLYGONS, LANDMARK_PLACEMENTS,
@@ -26,7 +28,7 @@ const MATERIALS = {
   darkWood: new THREE.MeshStandardMaterial({ color: 0x3e2d22, roughness: 1 }),
   metal: new THREE.MeshStandardMaterial({ color: 0x7f8a8b, roughness: 0.55, metalness: 0.3 }),
   stone: new THREE.MeshStandardMaterial({ color: 0x77766f, roughness: 1 }),
-  hedge: new THREE.MeshStandardMaterial({ color: 0x315b37, roughness: 1 }),
+  hedge: new THREE.MeshStandardMaterial({ color: 0x2d461f, roughness: 1 }),
 };
 
 export class AdriaWorld3D {
@@ -64,7 +66,7 @@ export class AdriaWorld3D {
     this.scene.add(this.root,this.trail);
     this.playerShadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.34, 24),
-      new THREE.MeshBasicMaterial({ color: 0x08120e, transparent: true, opacity: 0.32, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: 0x08120e, transparent: true, opacity: 0.21, depthWrite: false }),
     );
     this.playerShadow.rotation.x = -Math.PI / 2;
     this.playerShadow.position.y = 0.025;
@@ -129,7 +131,7 @@ export class AdriaWorld3D {
       const ring = group.userData.ring as THREE.Mesh | undefined;
       if (!(ring?.material instanceof THREE.MeshBasicMaterial)) continue;
       const active = interactionId === id;
-      ring.material.opacity = active ? 0.95 : (group.userData.kind === 'minigame' ? 0.42 : 0.18);
+      ring.material.opacity = active ? 0 : (group.userData.kind === 'minigame' ? 0.42 : 0.18);
       const won=results[interactionId]?.completed ?? false;
       ring.material.color.setHex(active||won ? 0xffd96f : group.userData.kind === 'minigame' ? 0x65d6c4 : 0xb6aa79);
       const sign=group.userData.sign as THREE.Sprite|undefined;
@@ -175,7 +177,9 @@ export class AdriaWorld3D {
   private build(): void {
     this.buildLighting();
     buildHorizon(this.scene,this.daylight);
-    this.root.add(campsiteGround(this.quality === 'high'));
+    const forest = grove(this.quality==='high');
+    this.root.add(forest.group, campsiteGround(this.quality === 'high', forest.map.image));
+    this.animated.push(() => forest.leaves.color.setScalar(.21+this.daylight.value*.92));
     this.buildWater();
     this.buildObjects();
     this.buildArrivalProps();
@@ -197,33 +201,34 @@ export class AdriaWorld3D {
     this.buildNpcs();
     this.buildInteractions();
     this.buildTargetBeacon();
-    this.buildAtmosphere();
+
   }
 
   setTime(minutes:number):void {
     const h = minutes / 60;
     const day = THREE.MathUtils.smoothstep(h,4.75,7) * (1-THREE.MathUtils.smoothstep(h,18,21));
     this.daylight.value = day;
-    this.ambient.intensity = .96 + day * 1.19;
+    this.ambient.intensity = .92 + day * .94;
     this.sun.intensity = .65 + day * (this.quality === 'high' ? 2.55 : 1.95);
     this.sun.color.setHex(0x9ebdff).lerp(new THREE.Color(0xffefc4),day);
-    this.scene.fog?.color.setHex(0x203653).lerp(new THREE.Color(0x7fa5a4),day);
+    this.scene.fog?.color.setHex(0x203653).lerp(new THREE.Color(0x99b0b3),day);
   }
 
   private buildLighting(): void {
     this.scene.add(this.ambient);
     const sun = this.sun;
     this.setTime(420);
-    sun.position.set(-10, 18, 8);
+    sun.position.set(33, 39, -19);
     sun.castShadow = this.quality === 'high';
     if (sun.shadow) {
       sun.shadow.mapSize.set(1536, 1536);
-      sun.shadow.camera.left = -22;
-      sun.shadow.camera.right = 22;
-      sun.shadow.camera.top = 18;
-      sun.shadow.camera.bottom = -18;
+      sun.shadow.camera.left = -54;
+      sun.shadow.camera.right = 54;
+      sun.shadow.camera.top = 46;
+      sun.shadow.camera.bottom = -46;
       sun.shadow.camera.near = 1;
-      sun.shadow.camera.far = 45;
+      sun.shadow.camera.far = 118;
+      sun.shadow.normalBias = .032;
       sun.shadow.bias = -0.0008;
     }
     this.scene.add(sun);
@@ -250,9 +255,11 @@ export class AdriaWorld3D {
             float depth = smoothstep(27.,48.,max(-p.x,p.z*1.1)+.18*wave);
             vec3 color=mix(vec3(.06,.52,.52),vec3(.025,.20,.37),depth);
             color=mix(color,vec3(.26,.65,.79),.37*pow(1.-abs(eye.y),4.));
-            color+=vec3(.026,.05,.052)*wave;
+            float horizon=smoothstep(.0,.13,abs(eye.y)+.015*wave);
+            color=mix(vec3(.06,.13,.106)+vec3(.02)*sin(eye.x*67.+wave*1.7),color,horizon);
+            color+=vec3(.013,.032,.036)*wave;
             color+=vec3(1.,.79,.45)*pow(light,30.)*(.14+.65*smoothstep(.97,1.41,wave));
-            color=mix(color,vec3(.51,.68,.73),smoothstep(14.,42.,distance(p,cameraPosition))*.77);
+            color=mix(color,vec3(.12,.29,.39),smoothstep(14.,52.,distance(p,cameraPosition))*.53);
             gl_FragColor=vec4(color * mix(vec3(.095,.12,.25),vec3(1.),daylight),1.);
             #include <colorspace_fragment>
           }`,
@@ -301,7 +308,7 @@ export class AdriaWorld3D {
   }
 
   private buildArrivalProps(): void {
-    this.addCar(ARRIVAL_CAR_POSITION, 0x2f5965, 'arrival-car', Math.PI / 2);
+    this.addCar(ARRIVAL_CAR_POSITION, 0x356886, 'arrival-car', Math.PI / 2);
     this.addCar(TAUCHER_CAR_POSITION, 0x6e3136, 'taucher-car', 0);
     const labels = {powerBox:'STROM', drinks:'GETRÄNKE', tents:'ZELTE', cable:'KABEL', firstBeer:'ERSTES BIER'} as const;
     for(const id of Object.keys(labels) as Array<keyof typeof labels>) {
@@ -323,46 +330,7 @@ export class AdriaWorld3D {
   }
 
   private addCar(point: PlanPoint, color: number, id: string, yaw: number): void {
-    const group = new THREE.Group();
-    const bodyMaterial = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.18 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.56, 0.92), bodyMaterial);
-    body.position.y = 0.5;
-    body.castShadow = true;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.48, 0.78), new THREE.MeshStandardMaterial({ color: 0xa9c3c6, roughness: 0.25, metalness: 0.15 }));
-    cabin.position.set(-0.12, 0.94, 0);
-    cabin.castShadow = true;
-    group.add(body, cabin);
-    for (const side of [-1,1]) {
-      const window = new THREE.Mesh(new THREE.BoxGeometry(.37,.315,.799), new THREE.MeshStandardMaterial({color:0x244654}));
-      window.position.set(-.12+side*.238,.95,0); group.add(window);
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.88,.115,.153), new THREE.MeshStandardMaterial({color:0xffe6a2}));
-      lamp.position.set(0,.59,side*.305); group.add(lamp);
-    }
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.14,.085,.85),bodyMaterial);
-    rail.position.set(-.12,1.19,0); group.add(rail);
-    const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x15191a, roughness: 1 });
-    for (const x of [-0.58, 0.58]) for (const z of [-0.5, 0.5]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 16), wheelMaterial);
-      wheel.rotation.x = Math.PI / 2;
-      wheel.position.set(x, 0.22, z);
-      group.add(wheel);
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(.112,.112,.175,12), MATERIALS.metal);
-      hub.rotation.x=Math.PI/2; hub.position.copy(wheel.position); group.add(hub);
-    }
-    // Front and rear glass, bumpers, roof rack and travel luggage.
-    const glass = new THREE.MeshStandardMaterial({color:0x264452});
-    for (const side of [-1,1]) {
-      const windscreen = new THREE.Mesh(new THREE.BoxGeometry(.034,.32,.704),glass);
-      windscreen.position.set(-.12+.525*side,.949,0); group.add(windscreen);
-      const bumper = new THREE.Mesh(new THREE.BoxGeometry(.09,.115,.96),glass);
-      bumper.position.set(.92*side,.32,0); group.add(bumper);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.05,.07,.058),glass);
-      bar.position.set(-.11,1.26,.32*side);group.add(bar);
-      const strap = new THREE.Mesh(new THREE.BoxGeometry(.058,.258,.514),MATERIALS.darkWood);
-      strap.position.set(-.1+.225*side,1.38,0);group.add(strap);
-    }
-    const luggage = new THREE.Mesh(new THREE.BoxGeometry(.82,.235,.49),new THREE.MeshStandardMaterial({color:0xcb773c}));
-    luggage.position.set(-.1,1.38,0);group.add(luggage);
+    const group = estate(color, id === 'arrival-car' ? this.hatch : undefined);
     const world = planToWorld(point);
     group.position.set(world.x, 0, world.z);
     group.rotation.y = yaw;
@@ -371,18 +339,12 @@ export class AdriaWorld3D {
     this.root.add(group);
     this.cameraBlockers.push(group);
     if (id === 'arrival-car') {
-      const tailgate = new THREE.Mesh(new THREE.BoxGeometry(.07,.55,.88),bodyMaterial);
-      tailgate.position.y = -.275;
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(.024,.125,.38),new THREE.MeshStandardMaterial({color:0xfff3ce}));
-      plate.position.set(-.04,-.29,0);
-      this.hatch.position.set(-.957,.81,0);
-      this.hatch.add(tailgate,plate);
       // The car is merged with the static scenery. Keep its hinge independent.
       const pivot = new THREE.Group();
       pivot.position.copy(group.position); pivot.rotation.y=yaw;
       pivot.add(this.hatch);this.root.add(pivot);
       this.animated.push((_time,delta) => {
-        this.hatch.rotation.z=THREE.MathUtils.damp(this.hatch.rotation.z,this.hatch.userData.open ? -1.86 : 0,7,delta);
+        this.hatch.rotation.z=THREE.MathUtils.damp(this.hatch.rotation.z,this.hatch.userData.open ? -1.82 : 0,7,delta);
       });
     }
   }
@@ -564,36 +526,17 @@ export class AdriaWorld3D {
 
   private buildTargetBeacon(): void {
     const ringMaterial = new THREE.MeshBasicMaterial({ color: 0xffd96f, transparent: true, opacity: 0.92, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.037, 8, 40), ringMaterial);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.021, 8, 40), ringMaterial);
     ring.rotation.x = Math.PI / 2;
-    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 4), new THREE.MeshBasicMaterial({ color: 0xffdf7c }));
-    arrow.position.y = 2.28;
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.29, 6), new THREE.MeshBasicMaterial({ color: 0xffdf7c }));
+    arrow.position.y = 2.12;
     arrow.rotation.x = Math.PI;
     this.targetBeacon.add(ring, arrow);
     this.targetBeacon.visible = false;
     this.root.add(this.targetBeacon);
   }
 
-  private buildAtmosphere(): void {
-    if (this.quality !== 'high') return;
-    const cloudMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.42, depthWrite: false });
-    this.animated.push(() => { cloudMaterial.opacity = .42 * this.daylight.value; });
-    for (let index = 0; index < 6; index += 1) {
-      const cloud = new THREE.Group();
-      for (let puff = 0; puff < 4; puff += 1) {
-        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.8 + puff * 0.09, 12, 8), cloudMaterial);
-        mesh.scale.y = 0.42;
-        mesh.position.x = puff * 0.7;
-        cloud.add(mesh);
-      }
-      cloud.position.set(-16 + index * 6.2, 8 + (index % 2) * 1.2, -10 + (index % 3) * 7);
-      this.scene.add(cloud);
-      this.animated.push((_time, delta) => {
-        cloud.position.x += delta * (0.13 + index * 0.012);
-        if (cloud.position.x > 20) cloud.position.x = -20;
-      });
-    }
-  }
+
 }
 
 export function createPlayerModel(): THREE.Group {
@@ -617,10 +560,10 @@ function createWorldObject(id: string, placement: Placement, quality: GraphicsQu
   const width = Math.max(0.2, (placement.width ?? 30) * WORLD_SCALE);
   const depth = Math.max(0.2, (placement.height ?? 30) * WORLD_SCALE);
   let group: THREE.Group;
-  if (id.includes('tree')) group = createTree(Math.max(width, depth) * 0.32, quality);
+  if (id.includes('tree')) group = treeFrame(Math.max(width, depth), Math.abs(hash(id))%90000);
   else if (id.includes('hedge')) group = createHedge(width, depth);
-  else if (id.includes('tent')) group = createTent(width * 0.82, depth * 0.78, id);
-  else if (id.includes('camper')) group = createCamper(width * 0.9, depth * 0.8, id);
+  else if (id.includes('tent')) group = domeTent(width * .86, depth * .88, Math.abs(hash(id)));
+  else if (id.includes('camper')) group = caravan(width * .96, depth * .94, Math.abs(hash(id)));
   else if (id.includes('bench')) group = createBench(width, depth);
   else if (id.includes('table')) group = createTable(width, depth);
   else if (id.includes('lantern')) group = createLantern();
@@ -642,21 +585,21 @@ function createWorldObject(id: string, placement: Placement, quality: GraphicsQu
 
 function createBuilding(id: string, width: number, depth: number): THREE.Group {
   const group = new THREE.Group();
-  const height = id.startsWith('hotel-') ? 4.6 : id === 'clubhouse' ? 2.25 : id.includes('lifeguard') ? 1.7 : 1.95;
+  const height = id.startsWith('hotel-') ? 6.1 : id === 'clubhouse' ? 2.65 : id.includes('lifeguard') ? 2.15 : 2.52;
   const wallColor = id === 'reception' ? 0xd6c89f : id === 'sanitary' ? 0xc8d3c6 : id.includes('kiosk') ? 0x9f684d : 0xb99d78;
   const wall = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.88 }));
   wall.position.y = height / 2;
   wall.castShadow = true;
   wall.receiveShadow = true;
   group.add(wall);
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(width, depth) * 0.73, 0.62, 4), new THREE.MeshStandardMaterial({ color: 0x714134, roughness: 0.92 }));
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(width, depth) * 0.73, 0.62, 4), new THREE.MeshStandardMaterial({ color: id.startsWith('hotel-') ? 0x983f39 : 0x60443c, roughness: 0.92 }));
   roof.rotation.y = Math.PI / 4;
   roof.scale.set(width/Math.max(width,depth),1,depth/Math.max(width,depth));
   roof.position.y = height + 0.31;
   roof.castShadow = true;
   group.add(roof);
-  const door = new THREE.Mesh(new THREE.BoxGeometry(Math.min(0.55, width * 0.25), 1.25, 0.06), new THREE.MeshStandardMaterial({ color: 0x4a382c, roughness: 1 }));
-  door.position.set(0, 0.63, depth / 2 + 0.035);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(Math.min(0.89, width * 0.29), 1.95, 0.06), new THREE.MeshStandardMaterial({ color: 0x4a382c, roughness: 1 }));
+  door.position.set(0, 0.978, depth / 2 + 0.035);
   group.add(door);
   for (const side of [-1, 1]) {
     const window = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.62, width * 0.2), 0.55), new THREE.MeshStandardMaterial({ color: 0x99c5cf, emissive: 0x102a30, emissiveIntensity: 0.25, roughness: 0.2 }));
@@ -665,7 +608,7 @@ function createBuilding(id: string, width: number, depth: number): THREE.Group {
   }
   if(id.startsWith('hotel-')){
     const glass=new THREE.MeshStandardMaterial({color:0x5c8791});
-    for(const level of [1.12,3.2]){
+    for(const level of [1.32,4.32]){
       for(let j=0;j<Math.floor(width);j++){
         const pane=new THREE.Mesh(new THREE.BoxGeometry(.58,.88,.09),glass);
         pane.position.set((j-(Math.floor(width)-1)/2)*.94,level,-depth/2);
@@ -700,57 +643,6 @@ function createBuilding(id: string, width: number, depth: number): THREE.Group {
   label.position.set(0, height + 0.82, 0);
   label.scale.set(Math.min(2.6, Math.max(1.25, width * 0.8)), 0.36, 1);
   group.add(label);
-  return group;
-}
-
-function createTent(width: number, depth: number, id: string): THREE.Group {
-  const group = new THREE.Group();
-  const colors = [0x9f5d3e, 0x527b70, 0x6d658f, 0xa67b3c, 0x47708c];
-  const color = colors[Math.abs(hash(id)) % colors.length];
-  const tent = new THREE.Mesh(new THREE.ConeGeometry(Math.max(width, depth) * 0.58, 1.35, 4), new THREE.MeshStandardMaterial({ color, roughness: 0.95, side: THREE.DoubleSide }));
-  tent.rotation.y = Math.PI / 4;
-  tent.scale.set(width / Math.max(width, depth), 1, depth / Math.max(width, depth));
-  tent.position.y = 0.67;
-  tent.castShadow = true;
-  group.add(tent);
-  const opening = new THREE.Mesh(new THREE.CircleGeometry(0.28, 3), new THREE.MeshBasicMaterial({ color: 0x1b2422 }));
-  opening.position.set(0, 0.4, depth * 0.42);
-  group.add(opening);
-  return group;
-}
-
-function createCamper(width: number, depth: number, id: string): THREE.Group {
-  const group = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(width, 1.35, depth), new THREE.MeshStandardMaterial({ color: 0xe8e1cf, roughness: 0.78 }));
-  body.position.y = 0.82;
-  body.castShadow = true;
-  group.add(body);
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(width + 0.01, 0.25, depth + 0.012), new THREE.MeshStandardMaterial({ color: Math.abs(hash(id)) % 2 ? 0x66847c : 0xa25f45, roughness: 0.75 }));
-  stripe.position.y = 0.82;
-  group.add(stripe);
-  for (const x of [-width * 0.3, width * 0.3]) {
-    const window = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.22, 0.42), new THREE.MeshStandardMaterial({ color: 0x7fa7ad, roughness: 0.28 }));
-    window.position.set(x, 1.18, depth / 2 + 0.008);
-    group.add(window);
-  }
-  return group;
-}
-
-function createTree(radius: number, quality: GraphicsQuality): THREE.Group {
-  const group = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.16, radius * 0.22, 1.55, 8), new THREE.MeshStandardMaterial({ color: 0x5a3a26, roughness: 1 }));
-  trunk.position.y = 0.78;
-  trunk.castShadow = true;
-  group.add(trunk);
-  const crownMaterial = new THREE.MeshStandardMaterial({ color: 0x315e38, roughness: 1 });
-  const crownCount = quality === 'high' ? 5 : 3;
-  for (let index = 0; index < crownCount; index += 1) {
-    const angle = index / crownCount * Math.PI * 2;
-    const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(radius * (index === 0 ? 1.05 : 0.78), 1), crownMaterial);
-    crown.position.set(Math.cos(angle) * radius * 0.46, 1.75 + (index % 2) * 0.35, Math.sin(angle) * radius * 0.46);
-    crown.castShadow = true;
-    group.add(crown);
-  }
   return group;
 }
 
@@ -832,7 +724,7 @@ function createHedge(width: number, depth: number): THREE.Group {
   const count = Math.max(3, Math.ceil(width / 0.48));
   for (let index = 0; index < count; index += 1) {
     const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.36, 1), MATERIALS.hedge);
-    bush.scale.set(1, 0.9 + (index % 2) * 0.18, Math.max(0.75, depth / 0.65));
+    bush.scale.set(1, 0.78 + (index % 2) * 0.13, Math.max(0.75, depth / 0.65));
     bush.position.set(-width / 2 + (index + 0.5) * width / count, 0.38, 0);
     bush.castShadow = true;
     group.add(bush);

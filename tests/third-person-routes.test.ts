@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
 import { THIRD_PERSON_CHARACTERS, THIRD_PERSON_INTERACTIONS } from '../src/third-person/content';
 import { createGateCollider, createStaticColliders, FIRE_CIRCLE, planToWorld, WORLD_BOUNDS, WORLD_SCALE } from '../src/third-person/worldModel';
-import { CampNavigation, PLAYER_RADIUS, interactionRange } from '../src/third-person/navigation';
+import { CampNavigation, GuidedWalk, PLAYER_RADIUS, interactionRange } from '../src/third-person/navigation';
 import { moveCircle, circleIntersectsAabb } from '../src/third-person/collision';
 import { SPAWN, GATE, BEACH_GATE, FRIEND_CAMP_CENTER, CAMP_RETURN, AERIAL_WATER_POLYGONS, OBJECT_PLACEMENTS } from '../src/third-person/sitePlan';
 
@@ -104,4 +104,44 @@ it('keeps the southwest beach, campsite and northeast arrival in reference orien
     expect(createStaticColliders().filter(c=>circleIntersectsAabb(p,PLAYER_RADIUS,c)).map(c=>c.id),
       'id' in entry?String(entry.id):'camp return').toEqual([]);
   }
+});
+
+it('guides a player through arrival and the reunion at 20 fps without crossing obstacles',()=>{
+  const walls=createStaticColliders(), gate=createGateCollider();
+  const nav=new CampNavigation(walls,gate);
+  const walk=new GuidedWalk();
+  let player=planToWorld(SPAWN);
+  const sequence=[
+    ...THIRD_PERSON_INTERACTIONS.filter(t=>t.kind==='story'),
+    ...['andre','rene','lars','danny','gregor'].map(id=>THIRD_PERSON_CHARACTERS.find(t=>t.id===id)!),
+    ...THIRD_PERSON_INTERACTIONS.filter(t=>t.id==='campfire'||t.kind==='minigame'),
+  ];
+  for (const entry of sequence) {
+    const target=planToWorld(entry);
+    const reach=interactionRange('radius' in entry ? entry.radius : undefined);
+    const closed=['trunk','reservationBoard','gundula'].includes(entry.id);
+    nav.setTarget(target,reach,closed);
+    const colliders=closed?[...walls,gate]:walls;
+    walk.start(nav.route(player));
+    for(let i=0;i<1100 && walk.active;i++){
+      const before=player;
+      player=walk.advance(player,3.55/20,colliders);
+      if (Math.hypot(player.x-target.x,player.z-target.z)<=reach) walk.stop();
+      if (Math.hypot(before.x-player.x,before.z-player.z)>.178) throw Error('Discontinuous step at '+entry.id);
+      if (colliders.some(c=>circleIntersectsAabb(player,PLAYER_RADIUS,c))) throw Error('Collision at '+entry.id);
+    }
+    expect(Math.hypot(player.x-target.x,player.z-target.z),entry.id).toBeLessThanOrEqual(reach);
+    expect(walk.active).toBe(false);
+  }
+});
+
+it('honours cancellation and never walks through a barrier',()=>{
+  const walk=new GuidedWalk();
+  const wall={id:'wall',minX:1,minZ:-1,maxX:1.1,maxZ:1};
+  walk.start([{x:2,z:0}]);
+  const stopped=walk.advance({x:0,z:0},2,[wall]);
+  expect(walk.active).toBe(false);
+  expect(stopped.x).toBeLessThanOrEqual(1-PLAYER_RADIUS);
+  walk.start([{x:0,z:2}]);walk.stop();
+  expect(walk.advance(stopped,1,[])).toEqual(stopped);
 });

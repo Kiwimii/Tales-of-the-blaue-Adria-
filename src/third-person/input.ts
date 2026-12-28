@@ -7,14 +7,12 @@ export interface MovementInput {
 export class ThirdPersonInput {
   private readonly keys = new Set<string>();
   private movePointer: number | null = null;
-  private lookPointer: number | null = null;
-  private canvasPointer: number | null = null;
+  private readonly clearGesture: () => void;
   private joystickX = 0;
   private joystickY = 0;
   private lookX = 0;
   private lookY = 0;
-  private previousLook = { x: 0, y: 0 };
-  private previousCanvas = { x: 0, y: 0 };
+  private zoomDelta = 0;
   private sprintTouch = false;
   private enabled = true;
 
@@ -22,7 +20,6 @@ export class ThirdPersonInput {
     private readonly canvas: HTMLCanvasElement,
     private readonly joystick: HTMLElement,
     private readonly joystickKnob: HTMLElement,
-    private readonly lookZone: HTMLElement,
     private readonly sprintButton: HTMLButtonElement,
     onAction: () => void,
     onMenu: () => void,
@@ -46,29 +43,11 @@ export class ThirdPersonInput {
     window.addEventListener('blur', () => this.reset());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.reset(); });
 
-    this.canvas.addEventListener('pointerdown', (event) => {
-      if (!this.enabled || event.pointerType === 'touch' || event.button !== 0) return;
-      this.canvasPointer = event.pointerId;
-      this.previousCanvas = { x: event.clientX, y: event.clientY };
-      this.canvas.setPointerCapture(event.pointerId);
-      this.canvas.classList.add('camera-dragging');
+    this.clearGesture = bindOrbit(this.canvas, () => this.enabled, (x, y, zoom) => {
+      this.lookX += x;
+      this.lookY += y;
+      this.zoomDelta += zoom;
     });
-    this.canvas.addEventListener('pointermove', (event) => {
-      if (this.canvasPointer !== event.pointerId) return;
-      this.lookX += event.clientX - this.previousCanvas.x;
-      this.lookY += event.clientY - this.previousCanvas.y;
-      this.previousCanvas = { x: event.clientX, y: event.clientY };
-    });
-    const endCanvas = (event: PointerEvent): void => {
-      if (this.canvasPointer !== event.pointerId) return;
-      this.canvasPointer = null;
-      this.canvas.classList.remove('camera-dragging');
-      try { this.canvas.releasePointerCapture(event.pointerId); } catch { /* capture may already be gone */ }
-    };
-    this.canvas.addEventListener('pointerup', endCanvas);
-    this.canvas.addEventListener('pointercancel', endCanvas);
-    this.canvas.addEventListener('lostpointercapture', endCanvas);
-    this.canvas.addEventListener('wheel', (event) => event.preventDefault(), { passive: false });
 
     this.joystick.addEventListener('pointerdown', (event) => {
       if (!this.enabled || this.movePointer !== null) return;
@@ -90,25 +69,6 @@ export class ThirdPersonInput {
     this.joystick.addEventListener('pointerup', endJoystick);
     this.joystick.addEventListener('pointercancel', endJoystick);
     this.joystick.addEventListener('lostpointercapture', endJoystick);
-
-    this.lookZone.addEventListener('pointerdown', (event) => {
-      if (!this.enabled || this.lookPointer !== null || event.pointerType !== 'touch') return;
-      this.lookPointer = event.pointerId;
-      this.previousLook = { x: event.clientX, y: event.clientY };
-      this.lookZone.setPointerCapture(event.pointerId);
-    });
-    this.lookZone.addEventListener('pointermove', (event) => {
-      if (this.lookPointer !== event.pointerId) return;
-      this.lookX += (event.clientX - this.previousLook.x) * 1.3;
-      this.lookY += (event.clientY - this.previousLook.y) * 1.3;
-      this.previousLook = { x: event.clientX, y: event.clientY };
-    });
-    const endLook = (event: PointerEvent): void => {
-      if (this.lookPointer === event.pointerId) this.lookPointer = null;
-    };
-    this.lookZone.addEventListener('pointerup', endLook);
-    this.lookZone.addEventListener('pointercancel', endLook);
-    this.lookZone.addEventListener('lostpointercapture', endLook);
 
     const sprintOn = (event: PointerEvent): void => {
       event.preventDefault();
@@ -134,8 +94,8 @@ export class ThirdPersonInput {
 
   movement(): MovementInput {
     if (!this.enabled) return { x: 0, forward: 0, sprint: false };
-    const x = axis(this.keys, 'KeyD', 'ArrowRight') - axis(this.keys, 'KeyA', 'ArrowLeft') + this.joystickX;
-    const forward = axis(this.keys, 'KeyW', 'ArrowUp') - axis(this.keys, 'KeyS', 'ArrowDown') - this.joystickY;
+    const x = Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA')) + this.joystickX;
+    const forward = Number(this.keys.has('KeyW')) - Number(this.keys.has('KeyS')) - this.joystickY;
     const length = Math.hypot(x, forward);
     return {
       x: length > 1 ? x / length : x,
@@ -144,8 +104,13 @@ export class ThirdPersonInput {
     };
   }
 
-  consumeLook(): { x: number; y: number } {
-    const result = { x: this.lookX, y: this.lookY };
+  consumeLook(delta: number): { x: number; y: number; zoom: number } {
+    const result = {
+      x: this.lookX + (Number(this.keys.has('ArrowRight')) - Number(this.keys.has('ArrowLeft'))) * delta * 2.45,
+      y: this.lookY + (Number(this.keys.has('ArrowUp')) - Number(this.keys.has('ArrowDown'))) * delta * 1.3,
+      zoom: this.zoomDelta,
+    };
+    this.zoomDelta = 0;
     this.lookX = 0;
     this.lookY = 0;
     return result;
@@ -175,8 +140,8 @@ export class ThirdPersonInput {
     this.lookX = 0;
     this.lookY = 0;
     this.movePointer = null;
-    this.lookPointer = null;
-    this.canvasPointer = null;
+    this.clearGesture();
+    this.zoomDelta = 0;
     this.sprintTouch = false;
     this.joystickKnob.style.transform = 'translate(0px, 0px)';
     this.sprintButton.classList.remove('pressed');
@@ -184,10 +149,45 @@ export class ThirdPersonInput {
   }
 }
 
-function axis(keys: Set<string>, primary: string, secondary: string): number {
-  return keys.has(primary) || keys.has(secondary) ? 1 : 0;
-}
-
 function isMovementKey(code: string): boolean {
   return ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code);
+}
+
+// Capture only pointers that began on the scene. The stick and action buttons
+// have independent captures, so looking while moving never becomes a pinch.
+export function bindOrbit(
+  surface: HTMLElement, enabled: () => boolean,
+  change: (yaw: number, pitch: number, zoom: number) => void,
+): () => void {
+  const active = new Map<number, {x: number; y: number}>();
+  const span = () => {
+    const [a,b] = [...active.values()];
+    return Math.hypot(a.x-b.x, a.y-b.y);
+  };
+  surface.addEventListener('pointerdown', e => {
+    if (!enabled() || e.button !== 0 || active.size >= 2 || (e.target as Element).closest('button')) return;
+    surface.setPointerCapture(e.pointerId);
+    active.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    surface.classList.add('camera-dragging');
+  });
+  surface.addEventListener('pointermove', e => {
+    const prev = active.get(e.pointerId);
+    if (!prev || !enabled()) return;
+    const distance = active.size === 2 ? span() : 0;
+    const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+    prev.x = e.clientX;
+    prev.y = e.clientY;
+    if (active.size === 2) change(0,0,(distance - span()) * .022);
+    else {
+      const touch = e.pointerType === 'touch';
+      const scale = touch ? 3.8 / Math.min(780, surface.clientWidth) : .0055;
+      change(dx * scale, dy * (touch ? .005 : .0037), 0);
+    }
+  });
+  const end = (e: PointerEvent) => {
+    active.delete(e.pointerId);
+    if (!active.size) surface.classList.remove('camera-dragging');
+  };
+  for (const type of ['pointerup','pointercancel','lostpointercapture'] as const) surface.addEventListener(type, end);
+  return () => { active.clear(); surface.classList.remove('camera-dragging'); };
 }

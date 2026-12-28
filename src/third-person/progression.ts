@@ -33,15 +33,15 @@ export interface ThirdPersonProgress {
 
 export const ARRIVAL_QUEST: readonly QuestObjective[] = [
   {
-    id: 'trunk', targetId: 'trunk', kicker: 'ANKUNFT · 1/9', title: 'Erst einmal ausladen',
-    text: 'Öffne den Kofferraum auf dem Parkplatz. Ohne Gepäck ist das hier nur ein sehr langer Spaziergang.',
+    id: 'trunk', targetId: 'trunk', kicker: 'ANKUNFT · 1/9', title: 'Kofferraum öffnen',
+    text: 'Geh zum blauen Wagen auf dem Parkplatz.',
   },
   {
-    id: 'reservationBoard', targetId: 'reservationBoard', kicker: 'ANKUNFT · 2/9', title: 'Der Name auf der Liste',
+    id: 'reservationBoard', targetId: 'reservationBoard', kicker: 'ANKUNFT · 2/9', title: 'Reservierung finden',
     text: 'Prüfe die Reservierung am Schwarzen Brett vor der Rezeption.',
   },
   {
-    id: 'gundula', targetId: 'gundula', kicker: 'ANKUNFT · 3/9', title: 'Die Schranke hat zwei Namen',
+    id: 'gundula', targetId: 'gundula', kicker: 'ANKUNFT · 3/9', title: 'Mit Gundula und Uli reden',
     text: 'Sprich mit Gundula und Uli. Danach kann sich die Schranke widerwillig öffnen.',
   },
   {
@@ -49,23 +49,23 @@ export const ARRIVAL_QUEST: readonly QuestObjective[] = [
     text: 'Durch die Schranke, dann rechts auf den Rundweg. Der Taucherplatz liegt am Strandtor.',
   },
   {
-    id: 'powerBox', targetId: 'powerBox', kicker: 'ANKUNFT · 5/9', title: 'Strom vor Stimmung',
+    id: 'powerBox', targetId: 'powerBox', kicker: 'ANKUNFT · 5/9', title: 'Strom anschließen',
     text: 'Verbinde den Stromkasten neben dem Zeltplatz.',
   },
   {
-    id: 'drinks', targetId: 'drinks', kicker: 'ANKUNFT · 6/9', title: 'Die sensible Fracht',
+    id: 'drinks', targetId: 'drinks', kicker: 'ANKUNFT · 6/9', title: 'Getränke ausladen',
     text: 'Lade die Getränkekisten aus dem Wagen.',
   },
   {
-    id: 'tents', targetId: 'tents', kicker: 'ANKUNFT · 7/9', title: 'Ein Dach aus Stoff',
+    id: 'tents', targetId: 'tents', kicker: 'ANKUNFT · 7/9', title: 'Zelte aufbauen',
     text: 'Nimm die Zeltsäcke aus dem Wagen.',
   },
   {
-    id: 'cable', targetId: 'cable', kicker: 'ANKUNFT · 8/9', title: 'Kabelsalat mit Absicht',
+    id: 'cable', targetId: 'cable', kicker: 'ANKUNFT · 8/9', title: 'Kabel verlegen',
     text: 'Platziere die Kabeltrommel zwischen Wagen und Stromkasten.',
   },
   {
-    id: 'firstBeer', targetId: 'firstBeer', kicker: 'ANKUNFT · 9/9', title: 'Platz offiziell gegründet',
+    id: 'firstBeer', targetId: 'firstBeer', kicker: 'ANKUNFT · 9/9', title: 'Erstes Bier öffnen',
     text: 'Öffne das erste Bier am Zeltkreis. Deutsches Campingrecht verlangt offenbar Rituale.',
   },
 ] as const;
@@ -162,8 +162,8 @@ export function currentObjective(progress: ThirdPersonProgress): QuestObjective 
       id: `meet-${missing}`,
       targetId: missing,
       kicker: `WIEDERSEHEN · ${number}/${REUNION_IDS.length}`,
-      title: 'Die Gruppe zusammensuchen',
-      text: `Finde ${friendName(missing)} und bring die alte Ordnung ein kleines Stück weiter durcheinander.`,
+      title: `Finde ${friendName(missing)}`,
+      text: 'Lade die Freunde zum Lagerfeuer ein.',
     };
   }
 

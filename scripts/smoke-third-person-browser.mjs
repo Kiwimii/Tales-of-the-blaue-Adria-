@@ -65,6 +65,19 @@ try {
     assert(initial.startVisible, 'Start overlay must be visible before beginning.');
     assert(!initial.legacySaveTouched, 'Third-person bootstrap must not write the 2D save key.');
 
+    const coverTurn = await evaluate(session, `(() => {
+      const button = document.querySelector('#start-3d');
+      button.dispatchEvent(new KeyboardEvent('keydown', {code:'ArrowRight', bubbles:true}));
+      return window.__talesThirdPerson.snapshot().coverYaw;
+    })()`);
+    assert(Math.abs(coverTurn - initial.coverYaw)>.05, 'The camp should rotate before starting the game.');
+    const preview = await evaluate(session, `(() => {
+      document.querySelector('#start-map').click();
+      const open = Boolean(document.querySelector('.minimap-card.expanded'));
+      document.querySelector('#map-close').click();
+      return open && !window.__talesThirdPerson.snapshot().progressSaved;
+    })()`);
+    assert(preview,'Map preview should open without starting the story.');
     await evaluate(session, `document.querySelector('#start-games').click()`);
     for (const id of ['flipCup','beerPong','flunkyball','ronnyBattle','maslHole','hedge']) {
       await evaluate(session, `document.querySelector('[data-station="${id}"]').click()`);
@@ -95,10 +108,39 @@ try {
     const screenshot = await session.command('Page.captureScreenshot', { format: 'png' });
     assert((screenshot?.result?.data?.length ?? 0) > 20000, 'Rendered 3D screenshot is unexpectedly empty.');
 
+    const orbit = await evaluate(session, `(() => {
+      const game = window.__talesThirdPerson;
+      const before = game.snapshot();
+      window.dispatchEvent(new KeyboardEvent('keydown', {code:'ArrowRight'}));
+      game.step(32);
+      window.dispatchEvent(new KeyboardEvent('keyup', {code:'ArrowRight'}));
+      const after = game.snapshot();
+      return Math.abs(before.camera.yaw-after.camera.yaw)>.8 &&
+        before.player.x===after.player.x && before.player.z===after.player.z;
+    })()`);
+    assert(orbit, 'Orbiting should change the view without moving the player.');
+    const interrupted = await evaluate(session, `(() => {
+      const game=window.__talesThirdPerson;
+      document.querySelector('#mobile-action').click();
+      const moving=game.snapshot().walking;
+      window.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyS'}));
+      game.step(2);
+      window.dispatchEvent(new KeyboardEvent('keyup', {code:'KeyS'}));
+      return moving && !game.snapshot().walking;
+    })()`);
+    assert(interrupted, 'Manual movement must cancel navigation.');
     for (const expected of ['reservationBoard', 'gundula', 'taucherplatz']) {
-      const teleported = await evaluate(session, `window.__talesThirdPerson.teleportObjective()`);
-      assert(teleported, 'Could not teleport to the active quest objective.');
-      await evaluate(session, `window.__talesThirdPerson.action()`);
+      const arrived = await evaluate(session, `(() => {
+        const game=window.__talesThirdPerson;
+        document.querySelector('#open-map').click();
+        document.querySelector('#map-go').click();
+        for(let i=0;i<5 && game.snapshot().walking;i++) game.step(120);
+        const now = game.snapshot();
+        if (now.modalOpen || now.walking || now.nearby !== now.objectiveTarget) return false;
+        document.querySelector('#mobile-action').click();
+        return true;
+      })()`);
+      assert(arrived, 'Guided walk failed before ' + expected);
       await waitFor(session, `Boolean(document.querySelector('#dialog-overlay:not([hidden]) .dialog-choice'))`, 3000, Boolean);
       await evaluate(session, `document.querySelector('#dialog-overlay .dialog-choice.primary')?.click()`);
       await waitFor(session, `window.__talesThirdPerson.snapshot()`, 4000, (state) => state.objective === expected);
@@ -120,7 +162,7 @@ try {
     assert(saved.progressSaved && saved.gameSaved && !saved.legacySaveTouched, `Separated saves are incomplete: ${JSON.stringify(saved)}`);
     const runtimeErrors = stderr.split('\n').filter((line) => /uncaught|referenceerror|typeerror|syntaxerror/i.test(line));
     if (runtimeErrors.length) throw new Error(`Third-person browser runtime exception detected:\n${runtimeErrors.join('\n')}`);
-    console.log('Third-person browser smoke passed: WebGL rendered, six practice games opened, start flow worked, three arrival objectives advanced, the gate opened, keyboard movement worked and saves stayed isolated.');
+    console.log('Third-person browser smoke passed: WebGL rendered, six practice games opened, start flow worked, camera rotated, three arrival objectives reached on foot, the gate opened, keyboard movement worked and saves stayed isolated.');
   } finally {
     session.close();
   }

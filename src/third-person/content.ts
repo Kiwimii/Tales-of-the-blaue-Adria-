@@ -64,9 +64,9 @@ export const THIRD_PERSON_CHARACTER_BY_ID = Object.fromEntries(
 
 export const THIRD_PERSON_INTERACTIONS: ThirdPersonInteraction[] = [
   point('trunk', 'Kofferraum öffnen', 'story', ARRIVAL_STORY_PLACEMENTS.trunk, 30),
-  point('reservationBoard', 'Reservierung am Schwarzen Brett', 'story', ARRIVAL_STORY_PLACEMENTS.reservationBoard, 29),
-  point('gundula', 'Gundula und Uli auf die eigene Seite ziehen', 'story', ARRIVAL_STORY_PLACEMENTS.gundula, 32),
-  point('taucherplatz', 'Wagen am Taucherplatz', 'story', ARRIVAL_STORY_PLACEMENTS.taucherplatz, 33, true),
+  point('reservationBoard', 'Liste prüfen', 'story', ARRIVAL_STORY_PLACEMENTS.reservationBoard, 29),
+  point('gundula', 'Mit Gundula und Uli reden', 'story', ARRIVAL_STORY_PLACEMENTS.gundula, 32),
+  point('taucherplatz', 'Wagen abstellen', 'story', ARRIVAL_STORY_PLACEMENTS.taucherplatz, 33, true),
   point('powerBox', 'Stromkasten verbinden', 'story', ARRIVAL_STORY_PLACEMENTS.powerBox, 30, true),
   point('drinks', 'Getränke ausladen', 'story', ARRIVAL_STORY_PLACEMENTS.drinks, 26, true),
   point('tents', 'Zeltsäcke ausladen', 'story', ARRIVAL_STORY_PLACEMENTS.tents, 26, true),

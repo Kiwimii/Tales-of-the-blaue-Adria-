@@ -32,9 +32,9 @@ export const AERIAL_WATER_POLYGONS = [
 export const BEACH_GATE = p(607,494);
 export const GATE = p(826,438);
 export const GATE_WIDTH = 9*unit;
-export const ARRIVAL_CAR_POSITION = p(887,366);
+export const ARRIVAL_CAR_POSITION = p(887,362);
 export const SPAWN = p(875,365);
-export const TAUCHER_CAR_POSITION = p(620,520);
+export const TAUCHER_CAR_POSITION = p(620,517.6);
 export const CAMP_RETURN = p(620,531);
 export const FRIEND_CAMP_CENTER = p(617,562);
 

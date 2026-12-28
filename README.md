@@ -14,16 +14,20 @@ Die Karte orientiert sich am Luftbild, am Wegeplan und an der Stellplatzskizze. 
 
 | Aktion | Tastatur und Maus | Touch |
 | --- | --- | --- |
-| Gehen | WASD oder Pfeiltasten | Linker Stick |
+| Gehen | WASD | Linker Stick |
 | Sprint | Umschalt halten | Sprint halten |
-| Kamera | Ziehen und Mausrad | Rechts wischen |
+| Drehen und neigen | Maus ziehen oder Pfeiltasten | Auf der freien Spielfläche wischen |
+| Zoom | Mausrad | Zwei Finger auseinander- oder zusammenziehen |
 | Aktion | E oder Eingabe | Aktion antippen |
 | Aktion wechseln | R | Wechseln |
 | Weg anzeigen | F | Entfernung antippen |
 | Karte vergrößern | M oder Karte anklicken | Karte antippen |
+| Rucksack und Körperwerte | B | Rucksack antippen |
 | Pause | Esc | Menü oben rechts |
 
-Der goldene Weg führt zu einer erreichbaren Stelle am Ziel. Auf der Karte sind offene Spiele türkis markiert. Goldene Haken zeigen, welche Stationen du bereits gewonnen hast.
+Schon auf dem Startbild kannst du die Kamera durch Ziehen um den Zeltplatz drehen. Im Spiel kannst du die Kamera mit dem rechten Daumen drehen, während du links läufst.
+
+„Zum Ziel laufen“ folgt dem goldenen Weg, bis die nächste Aktion in Reichweite ist. Du kannst jederzeit anhalten oder selbst die Steuerung übernehmen. Auch beim automatischen Laufen kannst du dich umsehen. Gespräche und Aktionen startest du selbst. Auf der Karte sind offene Spiele türkis markiert. Goldene Haken zeigen, welche Stationen du bereits gewonnen hast.
 
 ## Die sechs Minispiele
 

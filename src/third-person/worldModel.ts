@@ -83,12 +83,12 @@ export function createStaticColliders(): AabbCollider[] {
   });
 
   const cars = [
-    ['arrival', ARRIVAL_CAR_POSITION, 0.92, 1.85],
-    ['taucher', TAUCHER_CAR_POSITION, 1.85, 0.92],
+    ['arrival', ARRIVAL_CAR_POSITION, 1.55, 3.54],
+    ['taucher', TAUCHER_CAR_POSITION, 3.54, 1.55],
   ] as const;
   const carColliders = cars.map(([id, point, width, depth]) => {
     const center = planToWorld(point);
-    return colliderFromCenter(`car:${id}`, center.x, center.z, width, depth, 1.25);
+    return colliderFromCenter(`car:${id}`, center.x, center.z, width, depth, 1.46);
   });
 
   return [...objects, ...fences, ...water, ...carColliders];

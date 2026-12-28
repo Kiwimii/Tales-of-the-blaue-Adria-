@@ -1,4 +1,4 @@
-import { circleIntersectsAabb, type AabbCollider, type Point2 } from './collision';
+import { moveCircle, circleIntersectsAabb, type AabbCollider, type Point2 } from './collision';
 import { WORLD_BOUNDS as bounds, WORLD_SCALE } from './worldModel';
 
 export const PLAYER_RADIUS = .27;
@@ -124,5 +124,43 @@ export class CampNavigation {
       j=k;
     }
     return route;
+  }
+}
+
+// Follow the same waypoints as the map. Stop short of the object and leave
+// the actual choice to the player. A path is discarded on any manual input.
+export class GuidedWalk {
+  private remaining: Point2[] = [];
+  private stalled = 0;
+
+  get active(): boolean { return this.remaining.length > 0; }
+
+  start(route: Point2[]): void {
+    this.remaining = [...route];
+    this.stalled = 0;
+  }
+
+  stop(): void { this.remaining = []; }
+
+  advance(from: Point2, metres: number, obstacles: readonly AabbCollider[]): Point2 {
+    let pos = { x: from.x, z: from.z };
+    while (metres > 0 && this.active) {
+      const goal = this.remaining[0];
+      const d = distance(pos, goal);
+      if (d < .001) { this.remaining.shift(); continue; }
+      // Small substeps prevent axis separation near fences at low frame rates.
+      const stride = Math.min(d, metres, .025);
+      const next = moveCircle(pos, {
+        x: (goal.x - pos.x) * stride / d,
+        z: (goal.z - pos.z) * stride / d,
+      }, PLAYER_RADIUS, obstacles, bounds);
+      const left = distance(next, goal);
+      this.stalled = left > d - stride * .05 ? this.stalled + stride : 0;
+      pos = next;
+      metres -= stride;
+      if (left < .001) this.remaining.shift();
+      if (this.stalled > .45) this.stop();
+    }
+    return pos;
   }
 }
