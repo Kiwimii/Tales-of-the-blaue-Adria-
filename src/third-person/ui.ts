@@ -9,8 +9,7 @@ import {
 } from './sitePlan';
 import { Arcade } from './games/arcade';
 import type { GameId, Round } from './games/round';
-import { ITEMS } from '../game/content';
-import type { GameSnapshot } from '../game/types';
+import {condition,euro,prelude,quiet,stamp,stock,untilRest,type Weekend} from './weekend';
 import type { Point2 } from './collision';
 import type { QuestObjective, ThirdPersonProgress } from './progression';
 import { THIRD_PERSON_INTERACTIONS, type ThirdPersonInteraction } from './content';
@@ -119,7 +118,7 @@ export class ThirdPersonUi {
     }
     this.menu = required(root, '#menu-overlay', HTMLElement);
     this.meters = Object.fromEntries(
-      ['energy', 'thirst', 'bladder', 'alcohol', 'highness'].map((id) => [id, required(root, `[data-meter="${id}"]`, HTMLElement)]),
+      ['energy', 'hunger', 'hype', 'bladder', 'alcohol', 'highness'].map((id) => [id, required(root, `[data-meter="${id}"]`, HTMLElement)]),
     );
 
     this.menuButton.addEventListener('click', events.menu);
@@ -182,13 +181,15 @@ export class ThirdPersonUi {
   private get mapOpen(): boolean { return this.mapCard.classList.contains('expanded'); }
   get bagOpen(): boolean { return !this.bag.hidden; }
 
-  private toggleBag(): void {
+  toggleBag(): void {
+    if(document.body.dataset.trip==='true')return;
     this.bag.hidden = !this.bag.hidden;
     this.events.modalChange(this.isModalOpen);
     (this.bagOpen ? required(this.bag, '#bag-close', HTMLButtonElement) : this.canvas).focus();
   }
 
   toggleMap(): void {
+    if(document.body.dataset.trip==='true')return;
     if (!this.mapOpen && this.cover.hidden && this.isModalOpen) return;
     this.mapCard.classList.toggle('expanded');
     this.mapCard.setAttribute('role', this.mapOpen ? 'dialog' : 'complementary');
@@ -222,7 +223,7 @@ export class ThirdPersonUi {
   showStart(hasSave: boolean): void {
     this.startCopy.textContent = hasSave
       ? 'Weiter mit „' + this.objectiveTitle.textContent + '“'
-      : 'Fünf Freunde, ein See und eine Schranke, die erst mal zu bleibt.';
+      : '100 Euro, drei Tage und eine Musikbox. Erst zum Markt, dann an den See.';
     required(this.cover, '#start-3d span', HTMLElement).textContent = hasSave ? 'Weiterspielen' : 'Wochenende starten';
     required(this.hud, '.touch-help', HTMLElement).hidden = hasSave;
     required(this.cover, '#start-reset', HTMLButtonElement).hidden = !hasSave;
@@ -238,7 +239,7 @@ export class ThirdPersonUi {
     this.canvas.focus();
   }
 
-  updateHud(snapshot: GameSnapshot, progress: ThirdPersonProgress, objective: QuestObjective): void {
+  updateHud(w: Weekend, progress: ThirdPersonProgress, objective: QuestObjective): void {
     this.arcade.records=progress.activityResults;
     const mapKey = progress.metFriends.join(',');
     if (this.terrain.dataset.friends !== mapKey) {
@@ -254,18 +255,22 @@ export class ThirdPersonUi {
     required(this.mapCard, '#map-title', HTMLElement).textContent = objective.title;
     this.objectiveTitle.textContent = objective.title;
     if (!this.mapOpen) this.objectiveText.textContent = objective.text;
-    this.clock.textContent = `TAG ${snapshot.day} · ${snapshot.clockLabel}`;
-    this.condition.textContent = this.clock.textContent + ' · ' + snapshot.conditionLabel.toUpperCase();
-    setMeter(this.meters.energy, snapshot.needs.energy, `${Math.round(snapshot.needs.energy)} %`);
-    setMeter(this.meters.thirst, snapshot.needs.thirst, `${Math.round(snapshot.needs.thirst)} %`, true);
-    setMeter(this.meters.bladder, snapshot.needs.bladder, `${Math.round(snapshot.needs.bladder)} %`, true);
-    setMeter(this.meters.alcohol, snapshot.needs.alcohol, `${Math.round(snapshot.needs.alcohol)} %`, true);
-    this.meters.highness.hidden=snapshot.needs.highness<.5;
-    setMeter(this.meters.highness,snapshot.needs.highness,Math.round(snapshot.needs.highness)+' %', true);
-    required(this.hud, '#open-bag', HTMLElement).classList.toggle('warning',
-      Object.values(this.meters).some(meter => !meter.hidden && meter.dataset.warning === 'true'));
-    this.renderInventoryCounts(snapshot.inventory);
-    document.documentElement.dataset.gateOpen = progress.questIndex >= 3 ? 'true' : 'false';
+    this.clock.textContent = stamp(w.now);
+    this.condition.textContent = stamp(w.now)+' · '+condition(w)+' · '+euro(w.cash);
+    for(const [id,meter] of Object.entries(this.meters)){
+      const value=id==='highness'?w.high:w[id as 'energy'|'bladder'|'hunger'|'alcohol'|'hype'];
+      setMeter(meter,value,Math.round(value)+' %',id!=='energy');
+      if(id==='hype')meter.dataset.warning='false';
+    }
+    const warning=w.bladder>=85?'Dringend zum WC':w.bladder>=50?'WC suchen':w.hunger>=75?'Hunger':w.energy<=25?'Erschöpft':'';
+    const rest=quiet(w.now)||(untilRest(w.now)<=20?'Ruhe in '+untilRest(w.now)+' min':'');
+    const status=required(this.hud,'#week-status',HTMLElement);
+    status.dataset.urgent=String(!!warning);
+    status.textContent=[stamp(w.now),rest,warning||('Blicke '+Math.round(w.attention)+' · '+w.warnings.length+'/3 ⚑')].filter(Boolean).join('  ·  ');
+    required(this.hud,'#open-bag',HTMLElement).classList.toggle('warning',!!warning);
+    this.renderInventoryCounts(w);
+    if(prelude(w))this.objectiveKicker.textContent=stamp(w.now)+(w.phase==='drive'?' · ANFAHRT':' · EINKAUF');
+    document.documentElement.dataset.gateOpen = progress.questIndex >= 3 && !quiet(w.now) ? 'true' : 'false';
   }
 
   setInteraction(interaction: ThirdPersonInteraction | { id: string; label: string } | null, count = 0): void {
@@ -303,6 +308,11 @@ export class ThirdPersonUi {
   }
 
   showDialogue(kicker: string, title: string, text: string, choices: DialogueChoice[]): void {
+    this.dialog.classList.remove('market','challenge','phone-view');
+    this.dialog.querySelector('.insert')?.remove();
+    this.dialog.scrollTop=0;
+    this.dialogText.removeAttribute('data-over');
+    this.dialogTitle.parentElement!.scrollTop=0;
     this.dialogKicker.textContent = kicker;
     this.dialogTitle.textContent = title;
     this.dialogText.textContent = text;
@@ -324,7 +334,7 @@ export class ThirdPersonUi {
     }
     this.dialog.hidden = false;
     this.events.modalChange(true);
-    window.setTimeout(() => this.dialogChoices.querySelector<HTMLButtonElement>('button')?.focus(), 0);
+    this.dialogChoices.querySelector<HTMLButtonElement>('button')?.focus({preventScroll:true});
   }
 
   hideDialog(): void {
@@ -347,8 +357,8 @@ export class ThirdPersonUi {
     this.canvas.focus();
   }
 
-  showActivity(id:string,best:number,onFinished:(round:Round)=>void):void {
-    this.arcade.open(id as GameId,best,onFinished);
+  showActivity(id:string,best:number,onFinished:(round:Round)=>string|void,tournament=false):void {
+    this.arcade.open(id as GameId,best,onFinished,tournament);
   }
 
   updateMinimap(player: { x: number; z: number }, yaw: number, target: Point2 | null, route: Point2[], reachable: boolean): void {
@@ -558,35 +568,21 @@ export class ThirdPersonUi {
 
   private renderInventory(): void {
     this.inventory.replaceChildren();
-    for (const item of Object.values(ITEMS).filter((entry) => Boolean(entry.effects))) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.item = item.id;
-      button.title = `${item.label}: ${item.description}`;
-      const icon = document.createElement('span');
-      icon.textContent = item.icon;
-      const title = document.createElement('span');
-      title.textContent = item.label;
-      const description = document.createElement('small');
-      description.textContent = item.description;
-      title.append(description);
-      const count = document.createElement('b');
-      count.textContent = '0';
-      button.append(icon, title, count);
-      button.addEventListener('click', () => this.events.useItem(item.id));
+    stock.forEach(([label,,description],i)=>{
+      const button=document.createElement('button');
+      button.dataset.item=String(i);
+      button.innerHTML='<span>·</span><span>'+label+'<small>'+description+'</small></span><b></b>';
+      button.onclick=()=>this.events.useItem(String(i));
       this.inventory.append(button);
-    }
-  }
-
-  private renderInventoryCounts(inventory: Record<string, number>): void {
-    this.inventory.querySelectorAll<HTMLButtonElement>('[data-item]').forEach((button) => {
-      const count = inventory[button.dataset.item ?? ''] ?? 0;
-      button.disabled = count <= 0;
-      const label = button.querySelector('b');
-      if (label) label.textContent = String(count) + '×';
     });
   }
-
+  private renderInventoryCounts(w:Weekend){
+    this.inventory.querySelectorAll<HTMLButtonElement>('[data-item]').forEach((button,i)=>{
+      button.disabled=!w.bag[i];
+      button.querySelector('b')!.textContent=w.bag[i]+'×';
+    });
+    this.bag.querySelector('.bag-help')!.textContent=Object.entries(w.buffs).map(([k,v])=>k+' bis '+stamp(v)).join(' · ')||'Zum Benutzen oder Prüfen antippen';
+  }
 }
 
 function setMeter(root: HTMLElement, value: number, label: string, inverse = false): void {

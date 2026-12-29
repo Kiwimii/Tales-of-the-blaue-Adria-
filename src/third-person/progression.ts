@@ -1,3 +1,4 @@
+import {goal, type Weekend} from './weekend';
 import { SITE_ID } from './sitePlan';
 export const THIRD_PERSON_PROGRESS_KEY = 'tales-blaue-adria-third-person-progress-v1';
 
@@ -21,6 +22,7 @@ export interface ActivityResult {
 export interface ThirdPersonProgress {
   version: 1;
   siteId?: string;
+  weekend?: Weekend;
   questIndex: number;
   completedInteractions: string[];
   metFriends: ReunionId[];
@@ -41,8 +43,8 @@ export const ARRIVAL_QUEST: readonly QuestObjective[] = [
     text: 'Prüfe die Reservierung am Schwarzen Brett vor der Rezeption.',
   },
   {
-    id: 'gundula', targetId: 'gundula', kicker: 'ANKUNFT · 3/9', title: 'Mit Gundula und Uli reden',
-    text: 'Sprich mit Gundula und Uli. Danach kann sich die Schranke widerwillig öffnen.',
+    id: 'gundula', targetId: 'gundula', kicker: 'ANKUNFT · 3/9', title: 'Mit Gundula und Olli reden',
+    text: 'Sprich mit Gundula und Olli. Danach kann sich die Schranke widerwillig öffnen.',
   },
   {
     id: 'taucherplatz', targetId: 'taucherplatz', kicker: 'ANKUNFT · 4/9', title: 'Zum Taucherplatz',
@@ -65,8 +67,8 @@ export const ARRIVAL_QUEST: readonly QuestObjective[] = [
     text: 'Platziere die Kabeltrommel zwischen Wagen und Stromkasten.',
   },
   {
-    id: 'firstBeer', targetId: 'firstBeer', kicker: 'ANKUNFT · 9/9', title: 'Erstes Bier öffnen',
-    text: 'Öffne das erste Bier am Zeltkreis. Deutsches Campingrecht verlangt offenbar Rituale.',
+    id: 'firstBeer', targetId: 'firstBeer', kicker: 'ANKUNFT · 9/9', title: 'Gemeinsam anstoßen',
+    text: 'Stoßt am Zeltkreis an. Wasser zählt auch.',
   },
 ] as const;
 
@@ -119,6 +121,7 @@ export function normalizeProgress(value: unknown, now = Date.now()): ThirdPerson
   return {
     version: 1,
     siteId: SITE_ID,
+    ...(input.weekend?.version===1 && Array.isArray(input.weekend.bag) && Array.isArray(input.weekend.results) && Number.isFinite(input.weekend.now) ? {weekend:input.weekend}:{}),
     questIndex: clampInteger(input.questIndex, 0, ARRIVAL_QUEST.length),
     completedInteractions,
     metFriends,
@@ -152,6 +155,10 @@ export function finishCircuit(progress: ThirdPersonProgress): boolean {
 }
 
 export function currentObjective(progress: ThirdPersonProgress): QuestObjective {
+  const base=baseObjective(progress);
+  return progress.weekend?goal(progress.weekend,base):base;
+}
+function baseObjective(progress:ThirdPersonProgress):QuestObjective{
   const arrival = ARRIVAL_QUEST[progress.questIndex];
   if (arrival) return arrival;
 

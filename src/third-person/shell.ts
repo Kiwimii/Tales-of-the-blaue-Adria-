@@ -1,4 +1,5 @@
 const paths = {
+  phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2 M10 5h4 M11 19h2',
   map: 'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17 M15 5v17',
   bag: 'M9 5V4a3 2 0 0 1 6 0v1 M4 12a8 7 0 0 1 16 0v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z M8 21v-6a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v6 M11 9h2',
   pause:'M8 5v14 M16 5v14',
@@ -53,12 +54,15 @@ export function shell(): string {
             </button>
           </section>
           <div class="tools">
+            <button type="button" class="round" id="phone" aria-label="Handy öffnen">${icon('phone')}</button>
             <div id="time">${icon('clock')}<strong id="hud-clock"></strong></div>
             <button class="round" id="open-map" type="button" aria-label="Platzplan öffnen" title="Platzplan (M)">${icon('map')}</button>
             <button class="round" id="open-bag" type="button" aria-label="Rucksack und Körperzustand" title="Rucksack (B)">${icon('bag')}</button>
             <button class="round" id="open-menu" type="button" aria-label="Pause und Einstellungen" title="Pause (Esc)">${icon('pause')}</button>
           </div>
         </header>
+        <button id="week-status" type="button"></button>
+        <div id="road-help"></div>
         <div class="mobile-controls" aria-label="Mobile Spielsteuerung">
           <div id="mobile-joystick" class="mobile-joystick"><i id="mobile-joystick-knob"></i></div>
           <button id="mobile-sprint" type="button" title="Zum Sprinten gedrückt halten">${icon('sprint')}Sprint</button>
@@ -114,7 +118,8 @@ export function shell(): string {
           <h2 id="bag-title">Rucksack</h2>
           <section class="needs-card" aria-label="Körperzustand">
             ${meter('energy', 'Energie', 'bolt')}
-            ${meter('thirst', 'Durst', 'water')}
+            ${meter('hunger', 'Hunger', 'water')}
+            ${meter('hype', 'Hype', 'bolt')}
             ${meter('bladder', 'Blase', 'wc')}
             ${meter('alcohol', 'Pegel', 'drink')}
             ${meter('highness', 'Breit', 'cloud')}

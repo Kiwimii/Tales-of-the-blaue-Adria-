@@ -3,7 +3,10 @@ import * as THREE from 'three';
 import { CAMP_RETURN, SPAWN, SITE_ID } from './sitePlan';
 import { RELATIONSHIP_CHARACTERS } from '../game/content';
 import { GameStore, type StorageAdapter } from '../game/state/GameStore';
-import type { GameSnapshot } from '../game/types';
+import { Story } from './story';
+import { Ambience } from './ambience';
+import { podiumPhoto } from './podium';
+import { advance,bond,clip,consume,migrate,note,opens,quiet,register,registrationTime,stamp,toilet,untilRest,warn,weekend,type Weekend } from './weekend';
 import { circleIntersectsAabb, moveCircle, type AabbCollider } from './collision';
 import { THIRD_PERSON_CHARACTERS, THIRD_PERSON_INTERACTIONS, type ThirdPersonInteraction } from './content';
 import { GuidedWalk, CampNavigation, interactionRange, PLAYER_RADIUS } from './navigation';
@@ -22,7 +25,6 @@ import {
   saveProgress,
   type ThirdPersonProgress,
 } from './progression';
-import { applyStationResult } from './games/results';
 import { ThirdPersonUi, type DialogueChoice } from './ui';
 import { AdriaWorld3D, createPlayerModel, type GraphicsQuality } from './world';
 import { createGateCollider, createStaticColliders, planToWorld, WORLD_BOUNDS, worldToPlan } from './worldModel';
@@ -56,7 +58,9 @@ class ThirdPersonGame {
   private readonly walk = new GuidedWalk();
   private followView = false;
   private readonly store = new GameStore(new ThirdPersonStorage());
-  private snapshot: GameSnapshot;
+  private readonly ambient=new Ambience();
+  private readonly week: Weekend;
+  private readonly story: Story;
   private progress: ThirdPersonProgress;
   private playerYaw = Math.PI;
   private cameraYaw = 0;
@@ -92,12 +96,12 @@ class ThirdPersonGame {
 
   constructor(private readonly ui: ThirdPersonUi) {
     this.progress = loadProgress(localStorage);
-    this.bootstrapStore();
-    this.snapshot = this.store.snapshot();
-    this.store.subscribe((snapshot) => {
-      this.snapshot = snapshot;
-      this.refreshHud();
-    });
+    const existing = localStorage.getItem(THIRD_PERSON_PROGRESS_KEY);
+    this.week=this.progress.weekend??(existing?migrate(this.progress,this.store.snapshot()):weekend());
+    this.progress.weekend=this.week;
+    this.story=new Story(ui,this.progress,()=>this.commitWeek(),(id,cb)=>{
+      this.ui.showActivity(id,0,round=>{cb(round.score);return this.week.last},true);
+    },()=>this.requestReset(),group=>group?podiumPhoto(this.renderer,this.week):this.capture());
 
     const quality = selectQuality();
     this.scene.background = new THREE.Color(0x88b5c3);
@@ -191,6 +195,7 @@ class ThirdPersonGame {
   start(): void {
     this.started = true;
     this.ui.hideStart();
+    this.ambient.start();
     this.trailUntil = performance.now() + 12000;
     this.clearCoverFraming();
     this.setModalOpen(false);
@@ -198,6 +203,7 @@ class ThirdPersonGame {
     this.updateNearby();
     this.minimapAccumulator = MINIMAP_INTERVAL;
     this.persist();
+    this.story.begin();
   }
 
   setModalOpen(open: boolean): void {
@@ -233,13 +239,13 @@ class ThirdPersonGame {
 
   useItem(id: string): void {
     if (!this.started || !this.ui.bagOpen) return;
-    const used = this.store.useItem(id);
-    this.ui.showToast(used ? `${itemLabel(id)} benutzt.` : `${itemLabel(id)} ist nicht mehr im Rucksack.`, used ? 'good' : 'warn');
+    this.story.use(Number(id));
   }
 
   debugSnapshot(): Record<string, unknown> {
     return {
       site: SITE_ID,
+      weekend:{...this.week,photos:this.week.photos.length},
       started: this.started,
       walking: this.walk.active,
       nearby: this.nearby?.id ?? null,
@@ -303,6 +309,7 @@ class ThirdPersonGame {
 
   contextAction(): void {
     if (!this.started || this.modalOpen) return;
+    if(this.story.outing){this.story.action();return}
     if (this.walk.active) this.stopWalk();
     else if (this.nearby) this.interact();
     else this.walkToObjective();
@@ -334,6 +341,7 @@ class ThirdPersonGame {
 
   interact(): void {
     if (!this.started || this.modalOpen || !this.nearby) return;
+    if(this.story.at(this.nearby.id))return;
     if (this.nearby.type === 'npc') this.handleNpc(this.nearby.id);
     else if (this.nearby.interaction?.kind === 'story') this.handleStory(this.nearby.interaction);
     else if (this.nearby.interaction?.kind === 'minigame') this.handleActivity(this.nearby.interaction);
@@ -348,6 +356,16 @@ class ThirdPersonGame {
       this.needsRender = true;
       return;
     }
+    if(this.started&&this.story.outing){
+      const dt=Math.max(0,Math.min(.08,(time-this.lastTime)/1000));
+      this.lastTime=time;
+      if(!this.modalOpen||this.needsRender){
+        this.story.draw(this.renderer,this.camera.aspect,this.input,this.modalOpen?0:dt);
+        this.needsRender=false;
+      }
+      return;
+    }
+    if(this.started&&!this.modalOpen)this.story.check();
     if (!this.needsRender && this.modalOpen &&
       (this.started || this.reducedMotion || time - this.lastTime < 50)) return;
     this.needsRender = false;
@@ -367,6 +385,14 @@ class ThirdPersonGame {
     }
     this.updateCamera(delta);
     this.world.update(time / 1000, delta, this.player.position, this.started);
+    if(this.started&&!this.modalOpen){
+      const inBeam=this.world.onPatrol&&this.world.npcObjects.get('olli')!.position.distanceTo(this.player.position)<4;
+      this.ambient.update(this.week.now%1440,this.movementBlend>.4,inBeam);
+      if(inBeam&&this.week.attention>65&&!this.week.flags.patrolNotice){
+        this.week.flags.patrolNotice=true;
+        this.ui.showToast('Ollis Lichtkegel · Jetzt lieber leise bleiben.','warn');
+      }
+    }
     this.minimapAccumulator += delta;
     if (this.started && this.minimapAccumulator >= MINIMAP_INTERVAL) {
       this.minimapAccumulator = 0;
@@ -410,6 +436,7 @@ class ThirdPersonGame {
 
   private updateMovement(delta: number): void {
     const movement = this.input.movement();
+    if(this.week.energy<20&&!this.week.buffs.Kaffee)movement.sprint=false;
     const inputLength = Math.min(1, Math.hypot(movement.x, movement.forward));
     const colliders: AabbCollider[] = isGateOpen(this.progress) ? this.staticColliders : this.closedColliders;
     if (this.walk.active && inputLength) this.stopWalk();
@@ -446,7 +473,7 @@ class ThirdPersonGame {
     const rightZ = -Math.sin(this.cameraYaw);
     const directionX = rightX * movement.x + forwardX * movement.forward;
     const directionZ = rightZ * movement.x + forwardZ * movement.forward;
-    const speed = movement.sprint ? 4.65 : 2.95;
+    const speed = (movement.sprint ? 4.65 : 2.95)*(1-this.week.alcohol*.003-this.week.high*.0015);
     const next = moveCircle(
       { x: this.player.position.x, z: this.player.position.z },
       { x: directionX * speed * delta, z: directionZ * speed * delta },
@@ -475,6 +502,10 @@ class ThirdPersonGame {
     const legs = this.player.userData.legs as THREE.Group[];
     const body = this.player.userData.body as THREE.Group;
     const cadence = sprinting ? 12.5 : 8.2;
+    const second=performance.now()/1000;
+    body.rotation.z=this.reducedMotion?0:Math.sin(second*2.7)*this.week.alcohol*.0016;
+    body.rotation.x=this.week.hunger*.0009+this.week.high*.001;
+    if(!this.reducedMotion&&this.week.bladder>=70)this.stride+=delta*4;
     this.stride += delta * cadence * this.movementBlend;
     const amplitude = this.movementBlend * (sprinting ? 0.72 : 0.52);
     arms.forEach((arm, index) => { arm.rotation.x = THREE.MathUtils.damp(arm.rotation.x, Math.sin(this.stride + index * Math.PI) * amplitude, 18, delta); });
@@ -508,10 +539,15 @@ class ThirdPersonGame {
 
   private updateGameTime(delta: number): void {
     this.timeAccumulator += delta;
-    if (this.timeAccumulator >= 3.5) {
-      const minutes = Math.floor(this.timeAccumulator / 3.5);
-      this.timeAccumulator -= minutes * 3.5;
-      this.store.advanceMinutes(minutes);
+    if(this.timeAccumulator>=5){
+      const before=currentObjective(this.progress).id,minutes=Math.floor(this.timeAccumulator/5);
+      this.timeAccumulator-=5*minutes;
+      const prev=this.week.last;
+      advance(this.week,minutes);
+      if(before!==currentObjective(this.progress).id)this.setObjectiveTarget();
+      else this.refreshHud();
+      this.persist();
+      if(this.week.last!==prev)this.ui.showToast(this.week.last);
     }
   }
 
@@ -533,13 +569,13 @@ class ThirdPersonGame {
     const candidates: NearbyTarget[] = [];
     for (const interaction of THIRD_PERSON_INTERACTIONS) {
       if (interaction.requiresGate && !gateOpen) continue;
-      if (interaction.kind === 'story' && interaction.id !== objective.id) continue;
+      if (interaction.kind === 'story' && interaction.id !== objective.targetId) continue;
       const point = planToWorld(interaction);
       const distance = Math.hypot(point.x - this.player.position.x, point.z - this.player.position.z);
       const radius = interactionRange(interaction.radius);
       if (distance <= radius) candidates.push({
         id: interaction.id,
-        label: interaction.label,
+        label: objective.id.startsWith('week-')&&interaction.id===objective.targetId ? objective.title : interaction.label,
         distance,
         type: 'interaction',
         interaction,
@@ -568,43 +604,42 @@ class ThirdPersonGame {
   }
 
   private handleStory(interaction: ThirdPersonInteraction): void {
-    const story = storyCopy(interaction.id);
-    const complete = (message: string, flags: string[] = []): void => {
-      this.ui.hideDialog();
-      if (!completeQuestInteraction(this.progress, interaction.id)) return;
-      for (const flag of flags) this.store.setFlag(flag, true);
-      if (interaction.id === 'gundula') {
-        this.store.socialize('gundula');
-        this.store.socialize('uli');
-      }
-      if (interaction.id === 'firstBeer') this.store.useItem('bier');
-      this.store.advanceMinutes(interaction.id === 'gundula' ? 12 : 4);
-      saveProgress(localStorage, this.progress);
-      this.world.applyProgress(this.progress, isGateOpen(this.progress));
-      this.setObjectiveTarget();
-      this.ui.showToast(message, 'good');
-      this.refreshHud();
+    const w=this.week,id=interaction.id,story=storyCopy(id);
+    const complete=(message:string,minutes=0)=>{
+      if(!completeQuestInteraction(this.progress,id))return;
+      advance(w,minutes);
+      if(id!=='gundula')note(w,message);
+      this.ui.hideDialog();this.commitWeek();this.ui.showToast(message,'good');
     };
-    const choices: DialogueChoice[] = interaction.id === 'gundula'
-      ? [
-          {
-            label: 'Reservierung zeigen und ruhig bleiben',
-            detail: 'Die unwahrscheinlich erwachsene Variante.',
-            tone: 'primary',
-            action: () => complete('Die Schranke öffnet sich. Uli nennt es Kulanz.', ['gundulaConvinced', 'uliConvinced']),
-          },
-          {
-            label: 'Uli zum einzigen echten Schrankenchef erklären',
-            detail: 'Ego ist auch eine Zugangskarte.',
-            action: () => complete('Uli öffnet die Schranke demonstrativ selbst.', ['gundulaConvinced', 'uliConvinced', 'authorityEgoFlattered']),
-          },
-        ]
-      : [{
-          label: story.action,
-          tone: 'primary',
-          action: () => complete(story.toast, story.flags),
-        }];
-    this.ui.showDialogue(story.kicker, story.title, story.text, choices);
+    if(id==='gundula'){
+      const options:DialogueChoice[]=[];
+      const choice=(key:keyof typeof registrationTime,label:string)=>{
+        const end=w.now+registrationTime[key];
+        options.push({label,detail:'Bis '+stamp(end)+(quiet(end)?' · Auto bleibt draußen':''),tone:key==='list'?'primary':'neutral',
+          action:()=>{if(register(w,key))complete(w.last)}});
+      };
+      if(w.bag[0])choice('gift','Eine Batida de Coco überreichen');
+      choice('list','Reservierung zeigen und ruhig bleiben');
+      choice('andre','André die Liste vorlesen lassen');
+      choice('ronny','Ronny reden lassen');
+      this.ui.showDialogue('Rezeption · 25 €',story.title,'Gundula · Wie viele Personen seid ihr tatsächlich?\nOlli · Und wie viele davon sind Musikboxen?',options);return;
+    }
+    if(id==='firstBeer'){
+      this.ui.showDialogue('Am Zeltkreis','Auf das Wochenende!','Lars hebt sein Glas. „Ich hab den Stuhl schon mal aufgeklappt. Der Rest ergibt sich.“',
+        [3,2,1].filter(i=>i===3||w.bag[i]).map(i=>({
+          label:i===1?'Bier':i===2?'Alkoholfreies Bier':'Wasser',tone:i===3?'primary':'neutral',
+          action:()=>{if(!consume(w,i))w.bladder=clip(w.bladder+10);complete('Basislager fertig. Wo ist André?',4)}
+        })));return;
+    }
+    const duration=this.progress.questIndex<3?1:id==='taucherplatz'?8:20;
+    const noisy=this.progress.questIndex>=3;
+    if(noisy&&untilRest(w.now)<duration){
+      const next=opens(w.now+untilRest(w.now));
+      this.ui.showDialogue('Platzordnung',quiet(w.now)||'Gleich ist Ruhe','Der Aufbau kann erst um '+stamp(next)+' weitergehen. Leise Gespräche und Essen sind möglich.',[
+        {label:'Warten bis '+stamp(next),tone:'primary',action:()=>{advance(w,next-w.now);this.commitWeek();this.handleStory(interaction)}},
+        {label:'Zu Fuß weiter',action:()=>this.ui.hideDialog()}]);return;
+    }
+    this.ui.showDialogue(story.kicker,story.title,story.text,[{label:story.action,tone:'primary',detail:'Bis '+stamp(w.now+duration),action:()=>complete(story.toast,duration)}]);
   }
 
   private handleNpc(id: string): void {
@@ -613,6 +648,12 @@ class ThirdPersonGame {
     if (!relationship && !visual) return;
     const objective = currentObjective(this.progress);
     const firstMeeting = objective.id === 'meet-' + id;
+    if(id==='ronny'&&(this.week.friends.ronny??40)<35&&!this.week.flags.rival){
+      this.ui.showDialogue('Rivalen-Ronny','„Das mit dem Koffer war Absicht.“','Er hat drei Gegenargumente und einen Campingstuhl dabei.',[
+        {label:'Frustduell annehmen',action:()=>{this.ui.hideDialog();this.handleActivity(THIRD_PERSON_INTERACTIONS.find(t=>t.id==='ronnyBattle')!)}},
+        {label:'Frieden anbieten',action:()=>{this.week.flags.rival=true;bond(this.week,id,18);this.ui.hideDialog();this.commitWeek()}}
+      ]);return;
+    }
     const choices: DialogueChoice[] = [
       {
         label: firstMeeting ? 'Zum Zeltkreis schicken' : 'Kurz weiterreden',
@@ -621,7 +662,8 @@ class ThirdPersonGame {
           if (firstMeeting && meetFriend(this.progress, id)) {
             this.world.applyProgress(this.progress, true);
           }
-          this.store.socialize(id);
+          bond(this.week,id,firstMeeting?15:6);
+          advance(this.week,5);
           saveProgress(localStorage, this.progress);
           this.ui.hideDialog();
           this.setObjectiveTarget();
@@ -642,20 +684,23 @@ class ThirdPersonGame {
   private handleService(interaction: ThirdPersonInteraction): void {
     const objective = currentObjective(this.progress);
     if (interaction.id === 'homeTent') {
-      this.store.rest(60);
-      this.ui.showToast('Eine Stunde geschlafen. Der Platz ist noch da.', 'good');
+      this.ui.showDialogue('Pause','Eine Stunde schlafen?','Bis '+stamp(this.week.now+60)+' · Wettkämpfe laufen währenddessen weiter.',[
+        {label:'Schlafen',tone:'primary',action:()=>{advance(this.week,60,true);this.ui.hideDialog();this.commitWeek()}}
+      ]);
       return;
     }
     if (interaction.id === 'sanitary') {
-      this.store.relieve();
+      toilet(this.week);this.commitWeek();
       this.ui.showToast('Sanitärstopp erledigt. Würde bleibt im positiven Bereich.', 'good');
       return;
     }
     if (interaction.id === 'campfire') {
       const first = completeCampfire(this.progress);
       if (first) {
-        this.persist();
-        this.setObjectiveTarget();
+        this.week.phase='secret';
+        this.commitWeek();
+        this.story.at('campfire');
+        return;
       }
       if (!this.progress.campfireComplete) {
         this.ui.showDialogue('FEUERSTELLE', 'Noch fehlen Leute', objective.text, [
@@ -669,7 +714,7 @@ class ThirdPersonGame {
           [{label:'Am See bleiben',tone:'primary', action:() => this.ui.hideDialog()}]);
       } else {
         const choices: DialogueChoice[] = [
-          {label:'Eine halbe Stunde ausruhen', action:() => { this.store.rest(30); this.ui.hideDialog(); }},
+          {label:'Eine halbe Stunde ausruhen', action:() => { advance(this.week,30,true);this.commitWeek();this.ui.hideDialog(); }},
           {label:'Weiter erkunden', action:() => this.ui.hideDialog()},
         ];
         if (this.progress.circuit === 'off') choices.unshift({
@@ -693,20 +738,33 @@ class ThirdPersonGame {
   }
 
   private handleActivity(interaction: ThirdPersonInteraction): void {
+    const w=this.week;
+    if(!['hedge','maslHole'].includes(interaction.id)&&untilRest(w.now)<15){
+      const next=opens(w.now+untilRest(w.now));
+      this.ui.showDialogue('Ruhezeit','Die Wiese macht Pause','Nächster Start ab '+stamp(next),[
+        {label:'Warten',action:()=>{advance(w,next-w.now);this.ui.hideDialog();this.commitWeek()}}]);return;
+    }
     const previous = this.progress.activityResults[interaction.id];
     this.ui.showActivity(interaction.id, previous?.best ?? 0, (round) => {
       recordActivity(this.progress, interaction.id, round.score);
-      applyStationResult(this.store, round);
-      saveProgress(localStorage, this.progress);
-      this.setObjectiveTarget();
+      advance(w,round.id==='hedge'?5:15);
+      if(round.id==='hedge'){
+        w.bladder*=1-round.relieved;
+        if(round.caught)warn(w,'hedge-'+w.now,'An der Hecke erwischt');
+      }else if(round.id==='maslHole')w.high=clip(w.high+(round.score>=58?42:20));
+      else if(round.id==='ronnyBattle')bond(w,'ronny',round.score>=58?10:-10);
+      w.energy=clip(w.energy-6);w.hunger=clip(w.hunger+3);
+      if(round.score>=58)w.hype=clip(w.hype+15);
+      this.commitWeek();
     });
   }
 
   private refreshHud(): void {
-    if (!this.ui || !this.progress || !this.snapshot) return;
     const objective = currentObjective(this.progress);
-    this.world?.setTime(this.snapshot.minutes);
-    this.ui.updateHud(this.snapshot, this.progress, objective);
+    this.world.setTime(this.week.now%1440);
+    this.world.gateAccess(isGateOpen(this.progress)&&!quiet(this.week.now));
+    this.world.onPatrol=this.week.paid&&quiet(this.week.now)==='Nachtruhe';
+    this.ui.updateHud(this.week,this.progress,objective);
   }
 
   private setObjectiveTarget(): void {
@@ -752,20 +810,20 @@ class ThirdPersonGame {
     this.renderer.setSize(width, height, false);
   }
 
-  private bootstrapStore(): void {
-    let snapshot = this.store.snapshot();
-    if (!snapshot.profile) {
-      if (!snapshot.prologue.introSeen) this.store.completeIntro();
-      this.store.setProfile({
-        name: 'André', skinTone: '#d8a47c', hair: '#35241c', shirt: '#e4ae46', shorts: '#233949',
-        hairStyle: 'kurz', bodyType: 'normal', accessory: 'keins', trait: 'chaotisch',
-      });
-      this.store.completeShopping({ wasser: 2, bier: 3, chips: 1, klopapier: 1 });
-      snapshot = this.store.snapshot();
-    }
-    if (snapshot.mode !== 'world') this.store.setMode('world');
+  private commitWeek(){
+    this.persist();
+    this.world.applyProgress(this.progress,isGateOpen(this.progress));
+    this.setObjectiveTarget();
+    this.needsRender=true;
   }
 
+  private capture(){
+    this.renderer.render(this.scene,this.camera);
+    const copy=document.createElement('canvas');
+    copy.width=480;copy.height=Math.round(480/this.camera.aspect);
+    copy.getContext('2d')!.drawImage(this.ui.canvas,0,0,copy.width,copy.height);
+    return copy.toDataURL('image/jpeg',.72);
+  }
   private defaultSpawn(): { x: number; z: number; yaw: number } {
     const point = planToWorld(isGateOpen(this.progress) ? CAMP_RETURN : SPAWN);
     return { ...point, yaw: Math.PI / 2 };
@@ -811,10 +869,6 @@ function selectQuality(): GraphicsQuality {
   const coarse = matchMedia('(pointer: coarse)').matches;
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
   return reduced || coarse || memory <= 4 ? 'low' : 'high';
-}
-
-function itemLabel(id: string): string {
-  return ({ wasser: 'Wasser', bier: 'Bier', chips: 'Chips', kaffee: 'Kaffee', tablette: 'Kopfschmerztablette', wuerste: 'Würste' } as Record<string, string>)[id] ?? id;
 }
 
 const app = document.getElementById('app');

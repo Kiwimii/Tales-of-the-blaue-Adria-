@@ -58,7 +58,7 @@ try {
     await waitFor(session, `Boolean(window.__talesThirdPerson?.step)`, 24000, Boolean);
     await evaluate(session, `window.__talesThirdPerson.step(2)`);
     const initial = await waitFor(session, `(() => window.__talesThirdPerson?.snapshot?.())()`, 24000, (state) => (
-      state?.objective === 'trunk' && state.npcCount >= 16 && state.interactionCount >= 19 && state.renderCalls > 0 && state.triangles > 0 && !state.contextLost
+      state?.weekend?.phase === 'home' && state.npcCount >= 16 && state.interactionCount >= 19 && state.renderCalls > 0 && state.triangles > 0 && !state.contextLost
     ));
     assert(initial.site === 'blaue-adria-weiherstrasse-1' && initial.player.x > 0 && initial.player.z < 0,
       'Expected the new map with the northeast arrival.');
@@ -103,7 +103,19 @@ try {
     await evaluate(session, `document.querySelector('#activity-close').click()`);
     const afterPractice = await evaluate(session, `window.__talesThirdPerson.snapshot()`);
     assert(afterPractice.startVisible && !afterPractice.started && !afterPractice.progressSaved && !afterPractice.contextLost, 'Training must preserve the campaign and return to the title.');
-    await evaluate(session, `window.__talesThirdPerson.start()`);
+    // Exercise the new prologue before walking the original arrival route.
+    await evaluate(session, `document.querySelector('#start-3d').click()`);
+    const choice = async label=>{
+      await waitFor(session,`(()=>{const b=[...document.querySelectorAll('#dialog-overlay:not([hidden]) .dialog-choice')].find(e=>e.innerText.includes('${label}'));if(!b)return false;b.click();return true})()`,12000,Boolean);
+    };
+    await choice('Ins Auto');
+    await evaluate(session,`document.querySelector('#mobile-action').click()`);
+    await waitFor(session,`document.querySelector('#interaction-label').textContent==='Einparken'`,35000,Boolean);
+    await evaluate(session,`document.querySelector('#mobile-action').click()`);
+    await choice('Einkaufswagen');
+    await evaluate(session,`document.querySelector('#road-help button:last-child').click()`);
+    await choice('Ohne Einkauf');
+    await choice('direkt los');
     await waitFor(session, `window.__talesThirdPerson.snapshot()`, 5000, (state) => state.started && !state.modalOpen);
     const screenshot = await session.command('Page.captureScreenshot', { format: 'png' });
     assert((screenshot?.result?.data?.length ?? 0) > 20000, 'Rendered 3D screenshot is unexpectedly empty.');

@@ -143,7 +143,7 @@ for(const [i,[x,y]] of borders.entries()){
 }
 
 export const NPC_PLACEMENTS:Record<string,PlanPoint> = {
-  gundula:p(835,430), uli:p(841,430), manni:p(797,477), ronny:p(761,466),
+  gundula:p(835,430), uli:p(841,430), olli:p(829,432), manni:p(797,477), ronny:p(761,466),
   andre:p(623,557), rene:p(627,559), lars:p(618,571), danny:p(609,570),
   gregor:p(688,542), masl:p(769,531), felix:p(547,638), schubert:p(842,534),
   schima:p(484,546), susi:p(740,531), jule:p(520,508), kira:p(672,416),

@@ -28,7 +28,9 @@ export class Arcade {
   private labels:Record<string,HTMLElement>;
   private round:Round|null=null;
   private arena:Arena|null=null;
-  private onScore:((round:Round)=>void)|null=null;
+  private onScore:((round:Round)=>string|void)|null=null;
+  private tournament=false;
+  private resultText='';
   private best=0;
   private recordImproved=false;
   private saved=false;
@@ -121,8 +123,8 @@ export class Arcade {
   }
   training(from:HTMLElement){
     this.focusBack=from;
-    this.modal(true);
     this.root.hidden=false;
+    this.modal(true);
     this.gallery.hidden=false;
     this.play.hidden=true;
     this.gallery.querySelectorAll<HTMLButtonElement>('[data-station]').forEach(b=>{
@@ -134,17 +136,20 @@ export class Arcade {
     });
     this.gallery.querySelector<HTMLButtonElement>('button')?.focus({preventScroll:true});
   }
-  open(id:GameId,best:number,report:((round:Round)=>void)|null){
-    this.modal(true);
+  open(id:GameId,best:number,report:((round:Round)=>void|string)|null,tournament=false){
+    this.tournament=tournament;
+    this.resultText='';
+    this.labels['arc-best'].parentElement!.hidden=tournament;
     this.onScore=report;
     this.best=best;
     this.root.hidden=false;
     this.gallery.hidden=true;
     this.play.hidden=false;
     this.root.dataset.game=id;
+    this.modal(true);
     this.labels['arc-olli'].parentElement!.hidden=id!=='hedge';
     this.labels['arc-icon'].innerHTML=icon(id);
-    this.labels['arc-mode'].textContent=(report?'Platzrunde':'Training')+'  /  '+games[id][1];
+    this.labels['arc-mode'].textContent=(tournament?'Olympiade':report?'Platzrunde':'Training')+'  /  '+games[id][1];
     this.labels['activity-title'].textContent=games[id][0];
     this.restart(id);
   }
@@ -165,6 +170,7 @@ export class Arcade {
     this.focusBack=null;
   }
   private restart(id=this.round?.id){
+    if(!arguments.length&&this.onScore&&this.saved)return;
     if(!id)return;
     this.recordImproved=false;
     this.round=new Round(id);
@@ -233,7 +239,7 @@ export class Arcade {
     if(r.phase==='done'&&!this.saved){
       this.saved=true;
       const n=r.score;
-      if(this.onScore)this.onScore(r);
+      if(this.onScore)this.resultText=this.onScore(r)||'';
       else{
         this.practice[r.id]=Math.max(n,this.practice[r.id]??0);
         try{localStorage.setItem(practiceKey,JSON.stringify(this.practice));}catch{ /* Session only */ }
@@ -338,6 +344,7 @@ export class Arcade {
         hint=duel?(r.score>=58?'Ronny ist sprachlos. Zum ersten Mal.':'Ronny holt zum nächsten Monolog aus.'):
           r.id==='flunkyball'||r.id==='hedge'?r.message:'Einzelwertungen  '+r.scores.join('  ·  ');
         if(r.id==='hedge'&&r.caught)label='Erwischt · '+r.guard;
+        if(this.tournament){label='Olympiade · Rohwert';hint=this.resultText}
         tone=r.score>=58?'good':'warn';action=this.onScore?'Zum Platz':'Spieleauswahl';break;
     }
     if(this.paused){label='Pause';headline='Durchatmen';hint='Deine Runde wartet.';action='Weiter';tone='';}
@@ -348,7 +355,7 @@ export class Arcade {
     this.action.textContent=action;
     this.action.hidden=!action;
     this.action.disabled=!this.paused&&(phase==='aim'||phase==='flip')&&!r.touched;
-    this.replay.hidden=(!done&&!(phase==='aim'&&r.id==='beerPong'))||this.paused;
+    this.replay.hidden=!!this.onScore&&done||(!done&&!(phase==='aim'&&r.id==='beerPong'))||this.paused;
     this.replay.textContent=done?'Noch mal':r.bank?'Direktwurf':'Aufsetzer';
     this.choices.forEach((b,i)=>{
       b.hidden=this.paused||phase!=='answer';

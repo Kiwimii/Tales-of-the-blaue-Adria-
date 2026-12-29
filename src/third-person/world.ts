@@ -58,6 +58,25 @@ export class AdriaWorld3D {
   private readonly gatePivot = new THREE.Group();
   private readonly markerMaterial = new THREE.MeshBasicMaterial({ color: 0xd9bd61, transparent: true, opacity: 0.52, depthWrite: false });
   private activeTargetId: string | null = null;
+  private patrol=false;
+  get onPatrol(){return this.patrol}
+  set onPatrol(value:boolean){
+    if(value===this.patrol)return;
+    this.patrol=value;
+    const olli=this.npcObjects.get('olli')!;
+    if(!value)setAtPlan(olli,THIRD_PERSON_CHARACTERS.find(c=>c.id==='olli')!);
+    this.patrolBeam.visible=value;
+    this.updateOlliShadow(olli);
+  }
+  private readonly patrolBeam=new THREE.Mesh(
+    new THREE.ConeGeometry(.68,3.8,14,1,true),
+    new THREE.MeshBasicMaterial({color:0xffe5a1,transparent:true,opacity:.2,depthWrite:false,side:THREE.DoubleSide}));
+  private readonly olliIndex=THIRD_PERSON_CHARACTERS.findIndex(c=>c.id==='olli');
+  private readonly shadowTransform=new THREE.Matrix4().makeRotationX(-Math.PI/2);
+  private updateOlliShadow(olli:THREE.Group){
+    this.shades.setMatrixAt(this.olliIndex,this.shadowTransform.setPosition(olli.position.x,.019,olli.position.z));
+    this.shades.instanceMatrix.needsUpdate=true;
+  }
 
   constructor(private readonly scene: THREE.Scene, private readonly quality: GraphicsQuality) {
     this.root.name = 'adria-3d-world';
@@ -74,6 +93,10 @@ export class AdriaWorld3D {
     this.shades = new THREE.InstancedMesh(this.playerShadow.geometry,this.playerShadow.material,THIRD_PERSON_CHARACTERS.length);
     this.root.add(this.shades);
     this.build();
+    this.patrolBeam.visible=false;
+    this.patrolBeam.position.set(.32,.89,2.1);
+    this.patrolBeam.rotation.x=-1.24;
+    this.npcObjects.get('olli')!.add(this.patrolBeam);
     batchScenery(this.root);
     this.root.traverse(node => { if (node instanceof THREE.Sprite) this.labels.push(node); });
     this.root.updateMatrixWorld(true);
@@ -92,6 +115,12 @@ export class AdriaWorld3D {
       label.material.opacity = active ? 1 : Math.min(1, Math.max(0, (limit-distance)*(limit<4?2.4:.55)));
     }
     for (const animate of this.animated) animate(time, delta);
+    if(playing&&this.patrol){
+      const olli=this.npcObjects.get('olli')!,center=planToWorld(FRIEND_CAMP_CENTER);
+      olli.position.set(center.x+2.6*Math.sin(time*.4),0,center.z-2.9);
+      olli.rotation.y=.72*Math.cos(time*.4);
+      this.updateOlliShadow(olli);
+    }
     if (this.targetBeacon.visible) {
       const pulse = 1 + Math.sin(time * 3.2) * 0.05;
       this.targetBeacon.scale.setScalar(pulse);
@@ -204,6 +233,7 @@ export class AdriaWorld3D {
 
   }
 
+  gateAccess(open:boolean){this.gatePivot.userData.open=open}
   setTime(minutes:number):void {
     const h = minutes / 60;
     const day = THREE.MathUtils.smoothstep(h,4.75,7) * (1-THREE.MathUtils.smoothstep(h,18,21));

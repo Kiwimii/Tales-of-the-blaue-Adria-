@@ -29,6 +29,7 @@ export interface ThirdPersonCharacter extends PlanPoint {
 }
 
 const supplemental = [
+  { id: 'olli', name: 'Olli', role: 'Platzwart', dialogue: 'Ich höre die Box schon, bevor ihr auf Verbinden drückt.', color: '#54836a' },
   { id: 'susi', name: 'Susi', role: 'Becherstrategin', dialogue: 'Ein guter Wurf ist noch keine Persönlichkeit. Aber er hilft beim Einstieg.', color: '#c45f79' },
   { id: 'jule', name: 'Jule', role: 'Strandläuferin', dialogue: 'Erst Wasser, dann Heldengeschichte. Die Reihenfolge ist nicht verhandelbar.', color: '#3d8c82' },
   { id: 'kira', name: 'Kira', role: 'Nachtfotografin', dialogue: 'Das Licht hier ist besser als die Gespräche. Noch.', color: '#4e4b82' },
@@ -65,13 +66,13 @@ export const THIRD_PERSON_CHARACTER_BY_ID = Object.fromEntries(
 export const THIRD_PERSON_INTERACTIONS: ThirdPersonInteraction[] = [
   point('trunk', 'Kofferraum öffnen', 'story', ARRIVAL_STORY_PLACEMENTS.trunk, 30),
   point('reservationBoard', 'Liste prüfen', 'story', ARRIVAL_STORY_PLACEMENTS.reservationBoard, 29),
-  point('gundula', 'Mit Gundula und Uli reden', 'story', ARRIVAL_STORY_PLACEMENTS.gundula, 32),
+  point('gundula', 'Mit Gundula und Olli reden', 'story', ARRIVAL_STORY_PLACEMENTS.gundula, 32),
   point('taucherplatz', 'Wagen abstellen', 'story', ARRIVAL_STORY_PLACEMENTS.taucherplatz, 33, true),
   point('powerBox', 'Stromkasten verbinden', 'story', ARRIVAL_STORY_PLACEMENTS.powerBox, 30, true),
   point('drinks', 'Getränke ausladen', 'story', ARRIVAL_STORY_PLACEMENTS.drinks, 26, true),
   point('tents', 'Zeltsäcke ausladen', 'story', ARRIVAL_STORY_PLACEMENTS.tents, 26, true),
   point('cable', 'Kabeltrommel platzieren', 'story', ARRIVAL_STORY_PLACEMENTS.cable, 26, true),
-  point('firstBeer', 'Erstes Bier öffnen', 'story', ARRIVAL_STORY_PLACEMENTS.firstBeer, 26, true),
+  point('firstBeer', 'Gemeinsam anstoßen', 'story', ARRIVAL_STORY_PLACEMENTS.firstBeer, 26, true),
   point('homeTent', 'Im eigenen Zelt ruhen', 'service', LANDMARK_PLACEMENTS.homeTent, 27, true),
   point('sanitary', 'Sanitärgebäude', 'service', LANDMARK_PLACEMENTS.sanitary, 29, true),
   point('hedge', 'In die Hecke brunsen', 'minigame', LANDMARK_PLACEMENTS.hedge, 34, true),
